@@ -19,6 +19,7 @@ using XarpTime.Api.Features.Tasks;
 using XarpTime.Api.Features.Time;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
 
 builder.Services.AddDbContext<AppDbContext>((services, options) => options
     .UseNpgsql(Database.ConnectionString(services.GetRequiredService<IConfiguration>()), npgsql => npgsql.UseNodaTime())
@@ -30,7 +31,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
 });
-builder.Services.AddSessionAuth(builder.Environment);
+builder.Services.AddSessionAuth(builder.Configuration, builder.Environment);
 builder.Services.AddDataProtection().SetApplicationName("XarpTime").PersistKeysToDbContext<AppDbContext>();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi(options => options.DescribeNodaTime());
@@ -52,13 +53,14 @@ if (args is ["import-tasks", var file])
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 if (!app.Environment.IsDevelopment()) app.UseHsts();
-app.UseStaticFiles();
+app.UseSecurityHeaders();
+app.UseStaticFiles(AppFiles.Assets);
 app.UseRequestHeaderGuard();
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapGet("/health", Health).AllowAnonymous().WithTags("Health");
-app.MapAccount(app.Environment);
+app.MapAccount(app.Environment, app.Services.GetRequiredService<EntraSettings>());
 app.MapUserAdmin();
 app.MapTasks();
 app.MapTaskAdmin();
@@ -78,9 +80,10 @@ if (app.Environment.IsDevelopment()) app.MapOpenApi().AllowAnonymous();
 
 // Unknown API addresses are 404. Everything else is a page of the React app.
 app.Map("/api/{**rest}", NotFound () => TypedResults.NotFound()).RequireAuthorization(Policies.Employee).ExcludeFromDescription();
-app.MapFallbackToFile("index.html").AllowAnonymous();
+app.MapFallbackToFile("index.html", AppFiles.Page).AllowAnonymous();
 
 if (app.Environment.IsDevelopment()) await DevSeed.RunAsync(app.Services);
+else await ProductionSetup.RunAsync(app.Services);
 
 app.Run();
 

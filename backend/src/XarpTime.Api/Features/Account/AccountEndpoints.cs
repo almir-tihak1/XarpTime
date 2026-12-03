@@ -17,22 +17,47 @@ public record DevUserResponse(string Email, string Name, UserRole Role);
 
 public record DevLoginRequest(string Email);
 
+/// <summary>How people can sign in here: with Microsoft, and on a developer's computer without a password.</summary>
+public record SignInMethods(bool Microsoft, bool Dev);
+
 public static class AccountEndpoints
 {
-    public static void MapAccount(this IEndpointRouteBuilder app, IHostEnvironment environment)
+    public static void MapAccount(this IEndpointRouteBuilder app, IHostEnvironment environment, EntraSettings entra)
     {
         var auth = app.MapGroup("/api/auth").WithTags("Account");
+
+        auth.MapGet("/methods", () => TypedResults.Ok(new SignInMethods(entra.IsConfigured, environment.IsDevelopment()))).AllowAnonymous();
+        if (entra.IsConfigured) auth.MapGet("/microsoft", Microsoft).AllowAnonymous().ExcludeFromDescription();
 
         auth.MapGet("/me", Me).RequireAuthorization(Policies.Employee);
         auth.MapPut("/me/language", ChangeLanguage).RequireAuthorization(Policies.Employee);
         auth.MapPost("/logout", (Delegate)Logout).RequireAuthorization(Policies.Employee);
 
         // Sign-in without a password exists only on a developer's computer.
-        // Microsoft sign-in replaces it before the app is published (phase 7).
         if (environment.IsDevelopment())
         {
             auth.MapGet("/dev-users", DevUsers).AllowAnonymous();
             auth.MapPost("/dev-login", DevLogin).AllowAnonymous();
+        }
+    }
+
+    /// <summary>
+    /// Sends the browser to Microsoft; it comes back signed in, or to the sign-in page with the reason. When
+    /// Microsoft cannot be reached, the person lands on the sign-in page with a message instead of an error page.
+    /// </summary>
+    private static async Task<Results<EmptyHttpResult, RedirectHttpResult>> Microsoft(
+        string? returnUrl, HttpContext context, ILoggerFactory loggers)
+    {
+        try
+        {
+            await context.ChallengeAsync(MicrosoftSignIn.Scheme,
+                new AuthenticationProperties { RedirectUri = MicrosoftSignIn.SafeReturnAddress(returnUrl) });
+            return TypedResults.Empty;
+        }
+        catch (Exception problem) when (!context.Response.HasStarted)
+        {
+            loggers.CreateLogger(nameof(MicrosoftSignIn)).LogError(problem, "Microsoft sign-in could not start.");
+            return TypedResults.Redirect(MicrosoftSignIn.ProblemAddress(SignInProblem.Failed));
         }
     }
 

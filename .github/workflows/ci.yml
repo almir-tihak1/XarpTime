@@ -1,0 +1,54 @@
+# On every push and pull request: the backend tests against a real PostgreSQL, the frontend checks and build,
+# and a check that the Azure template compiles.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      # Testcontainers starts PostgreSQL 18 in the runner's Docker.
+      - run: dotnet test backend --configuration Release
+      - name: Look for packages with known vulnerabilities
+        run: |
+          dotnet list backend package --vulnerable --include-transitive | tee vulnerable.txt
+          ! grep -q -i "has the following vulnerable packages" vulnerable.txt
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev
+
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: az bicep build --file infra/main.bicep --stdout > /dev/null

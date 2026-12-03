@@ -37,6 +37,56 @@ public static class TaskAdminEndpoints
         tasks.MapGet("/{id:long}", Get);
         tasks.MapPost("", Add);
         tasks.MapPut("/{id:long}", Change);
+        tasks.MapPost("/import", Import);
+    }
+
+    /// <summary>The largest Timr export accepted. Today's is 4.5 MB.</summary>
+    public const int ImportMaxBytes = 50 * 1024 * 1024;
+
+    /// <summary>
+    /// A fresh export from Timr (the prototype's tasks.js), sent as plain text. Known tasks are updated, new ones
+    /// added, and imported tasks missing from the export are switched off. The command line does the same, but the
+    /// published database cannot be reached from outside, so admins send the file here.
+    /// </summary>
+    private static async Task<Results<Ok<ImportReport>, ValidationProblem>> Import(
+        HttpContext context, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel)
+    {
+        if (context.Request.ContentLength > ImportMaxBytes) return ApiProblem.Invalid("file", "tooLarge");
+        if (context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+        {
+            limit.MaxRequestBodySize = ImportMaxBytes;
+        }
+
+        string text;
+        using (var reader = new StreamReader(context.Request.Body))
+        {
+            text = await reader.ReadToEndAsync(cancel);
+        }
+
+        TaskExport export;
+        try
+        {
+            export = TaskImport.Read(text);
+        }
+        catch (Exception problem) when (problem is not OperationCanceledException)
+        {
+            return ApiProblem.Invalid("file", "notAnExport");
+        }
+
+        ImportReport report;
+        try
+        {
+            report = await TaskImport.RunAsync(db, export, clock.GetCurrentInstant(), cancel);
+        }
+        catch (FormatException)
+        {
+            // A task whose parent is missing, or no Acme GmbH: nothing was saved.
+            return ApiProblem.Invalid("file", "notAnExport");
+        }
+
+        db.Record(clock, principal.UserId(), "task", "timr", "imported", null, report);
+        await db.SaveChangesAsync(cancel);
+        return TypedResults.Ok(report);
     }
 
     public static TaskSnapshot Snapshot(WorkTask t) => new(t.ParentId, t.Name, t.Number, t.IsBookable, t.IsActive, t.NeedsReview);

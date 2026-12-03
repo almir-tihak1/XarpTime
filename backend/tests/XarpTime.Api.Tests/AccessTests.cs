@@ -1,10 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using XarpTime.Api.Auth;
@@ -131,7 +133,7 @@ public class AccessTests(ApiFixture api)
     [Fact]
     public void Every_endpoint_says_who_may_use_it()
     {
-        string[] open = ["/health", "/api/auth/dev-users", "/api/auth/dev-login", "/openapi/{documentName}.json", "{*path:nonfile}"];
+        string[] open = ["/health", "/api/auth/methods", "/api/auth/microsoft", "/api/auth/dev-users", "/api/auth/dev-login", "/openapi/{documentName}.json", "{*path:nonfile}"];
 
         var endpoints = api.Development.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().ToList();
         Assert.NotEmpty(endpoints);
@@ -149,5 +151,95 @@ public class AccessTests(ApiFixture api)
             Assert.True(policies.Count > 0, $"{route} has no policy");
             if (route.StartsWith("/api/admin")) Assert.Contains(Policies.Admin, policies);
         }
+    }
+
+    /// <summary>Not just the rules written on the endpoints: every admin address really refuses an employee.</summary>
+    [Fact]
+    public async Task Every_admin_address_refuses_an_employee()
+    {
+        var client = await api.SignedInAs(DevSeed.EmployeeEmail);
+        foreach (var (method, address) in Addresses().Where(a => a.Address.StartsWith("/api/admin")))
+        {
+            var response = await client.SendAsync(Request(method, address));
+            Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{method} {address} answered {response.StatusCode}");
+        }
+    }
+
+    [Fact]
+    public async Task Every_address_but_the_open_ones_refuses_someone_not_signed_in()
+    {
+        var client = api.Client();
+        foreach (var (method, address) in Addresses())
+        {
+            var response = await client.SendAsync(Request(method, address));
+            Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{method} {address} answered {response.StatusCode}");
+        }
+    }
+
+    [Fact]
+    public async Task The_published_app_tells_the_browser_to_protect_its_pages()
+    {
+        // Not localhost: browsers are never told to remember HTTPS for localhost.
+        var client = api.Production.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://time.example") });
+        var response = await client.GetAsync("/health");
+
+        Assert.Equal(SecurityHeaders.ContentSecurityPolicy, response.Headers.GetValues("Content-Security-Policy").Single());
+        Assert.Equal("DENY", response.Headers.GetValues("X-Frame-Options").Single());
+        Assert.Equal("nosniff", response.Headers.GetValues("X-Content-Type-Options").Single());
+        Assert.Contains("max-age", response.Headers.GetValues("Strict-Transport-Security").Single());
+        Assert.False(response.Headers.Contains("Server"));
+    }
+
+    [Fact]
+    public void In_production_the_session_cookie_is_only_for_this_site()
+    {
+        var cookie = api.Production.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>()
+            .Get(CookieAuthenticationDefaults.AuthenticationScheme).Cookie;
+        Assert.StartsWith("__Host-", cookie.Name);
+        Assert.Equal("/", cookie.Path);
+        Assert.Null(cookie.Domain);
+    }
+
+    /// <summary>Every address of the API that needs a signed-in person, with made-up values in its route.</summary>
+    private List<(string Method, string Address)> Addresses()
+    {
+        var endpoints = api.Development.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<IAllowAnonymous>() is null && e.RoutePattern.RawText!.StartsWith("/api"));
+        var addresses = endpoints
+            .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["GET"]).Select(m => (m, Fill(e.RoutePattern))))
+            .Distinct()
+            .ToList();
+        Assert.True(addresses.Count > 40, $"only {addresses.Count} addresses found");
+        return addresses;
+    }
+
+    private static string Fill(RoutePattern pattern) =>
+        string.Concat(pattern.PathSegments.Select(segment => "/" + string.Concat(segment.Parts.Select(part => part switch
+        {
+            RoutePatternLiteralPart literal => literal.Content,
+            RoutePatternSeparatorPart separator => separator.Content,
+            RoutePatternParameterPart parameter => Sample(parameter),
+            _ => "",
+        }))));
+
+    private static string Sample(RoutePatternParameterPart parameter)
+    {
+        var constraints = parameter.ParameterPolicies.Select(p => p.Content).ToList();
+        if (constraints.Contains("guid")) return Guid.NewGuid().ToString();
+        if (constraints.Contains("long") || constraints.Contains("int")) return "1";
+        return parameter.Name switch
+        {
+            "month" or "validFrom" => "2026-01-01",
+            _ => "x",
+        };
+    }
+
+    private static HttpRequestMessage Request(string method, string address)
+    {
+        var request = new HttpRequestMessage(new HttpMethod(method), address);
+        // Some deletes carry a reason in the body. Without a JSON body they would not reach their endpoint at all,
+        // and the catch-all for unknown API addresses would answer instead.
+        if (method != "GET") request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
+        return request;
     }
 }

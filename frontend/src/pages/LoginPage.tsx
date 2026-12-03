@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { useLocation } from 'react-router'
 import { api } from '../api/client'
 import { meKey } from '../auth/useMe'
 import { Icon, type IconName } from '../shell/Icon'
@@ -41,7 +42,7 @@ export function LoginPage() {
             <h2 id="login-title">{t('login.title')}</h2>
             <LanguageSwitch />
           </div>
-          <DevLogin />
+          <SignIn />
         </div>
         <p className={css.foot}>© Xarp Tec · {t('app.slogan')}</p>
       </section>
@@ -49,7 +50,55 @@ export function LoginPage() {
   )
 }
 
-/** Replaced by Microsoft sign-in in phase 7. The API offers these addresses only in development. */
+const problems = ['unknown', 'inactive', 'taken', 'failed'] as const
+
+/** Microsoft sign-in where the app is registered with Microsoft, and the development sign-in on a developer's computer. */
+function SignIn() {
+  const { t } = useTranslation()
+  const location = useLocation()
+  const methods = useQuery({ queryKey: ['sign-in-methods'], queryFn: api.signInMethods, retry: false })
+  // After a failed Microsoft sign-in the API sends the browser back here with the reason.
+  const params = new URLSearchParams(location.search)
+  const problem = problems.find((p) => p === params.get('signin'))
+
+  if (methods.isPending) return <p className="sub">{t('loading')}</p>
+  if (methods.isError) return <p className="sub">{t('login.unavailable')}</p>
+
+  params.delete('signin')
+  const rest = params.toString()
+  const returnUrl = `${location.pathname}${rest ? `?${rest}` : ''}`
+  return (
+    <>
+      {problem && <p className={css.problem} role="alert">{t(`login.problem.${problem}`)}</p>}
+      {methods.data.microsoft && (
+        <>
+          <p className="sub">{t('login.microsoftIntro')}</p>
+          <a className={css.microsoft} href={api.microsoftSignIn(returnUrl)}>
+            <MicrosoftMark />
+            <span>{t('login.microsoft')}</span>
+          </a>
+          <p className={css.note}>{t('login.microsoftNote')}</p>
+        </>
+      )}
+      {methods.data.dev && <DevLogin />}
+      {!methods.data.microsoft && !methods.data.dev && <p className="sub">{t('login.unavailable')}</p>}
+    </>
+  )
+}
+
+/** Microsoft's four squares, as on every "Sign in with Microsoft" button. */
+function MicrosoftMark() {
+  return (
+    <svg viewBox="0 0 21 21" width="20" height="20" aria-hidden="true">
+      <rect x="1" y="1" width="9" height="9" fill="#F25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
+      <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
+    </svg>
+  )
+}
+
+/** The API offers these addresses only in development. */
 function DevLogin() {
   const { t } = useTranslation()
   const queries = useQueryClient()

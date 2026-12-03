@@ -15,6 +15,11 @@ frontend/dist/
 frontend/test-results/
 frontend/playwright-report/
 
+# Builds and database backups (backups hold everyone's data)
+artifacts/
+backups/
+*.dump
+
 # Secrets and local settings
 .env
 .env.*

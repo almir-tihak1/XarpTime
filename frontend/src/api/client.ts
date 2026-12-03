@@ -3,6 +3,7 @@ import type { components } from './schema'
 type Schemas = components['schemas']
 export type Me = Schemas['MeResponse']
 export type DevUser = Schemas['DevUserResponse']
+export type SignInMethods = Schemas['SignInMethods']
 export type UserRole = Schemas['UserRole']
 export type TaskHit = Schemas['TaskHit']
 export type TaskCrumb = Schemas['TaskCrumb']
@@ -13,6 +14,7 @@ export type AdminTaskLevel = Schemas['AdminTaskLevel']
 export type ReviewTask = Schemas['ReviewTask']
 export type NewTaskRequest = Schemas['NewTaskRequest']
 export type ChangeTaskRequest = Schemas['ChangeTaskRequest']
+export type ImportReport = Schemas['ImportReport']
 export type EntryView = Schemas['EntryView']
 export type TimerState = Schemas['TimerState']
 export type EntriesView = Schemas['EntriesView']
@@ -110,15 +112,17 @@ async function toError(response: Response): Promise<ApiError> {
   return new ApiError(response.status)
 }
 
+/** A file goes as it is, as text; anything else as JSON. */
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const file = body instanceof Blob
   const response = await fetch(`/api${path}`, {
     method,
     headers: {
       // The API refuses changes without this header, so other websites cannot send them in our name.
       'X-Xarp-Time': '1',
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      ...(body === undefined ? {} : { 'Content-Type': file ? 'text/plain; charset=utf-8' : 'application/json' }),
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: body === undefined ? undefined : file ? body : JSON.stringify(body),
   })
   if (!response.ok) throw await toError(response)
   return (response.status === 204 ? undefined : await response.json()) as T
@@ -137,6 +141,9 @@ export const api = {
   me: () => request<Me>('GET', '/auth/me'),
   changeLanguage: (language: string) => request<Me>('PUT', '/auth/me/language', { language }),
   logout: () => request<void>('POST', '/auth/logout'),
+  signInMethods: () => request<SignInMethods>('GET', '/auth/methods'),
+  /** Not a request: the browser goes to this address, then to Microsoft, and comes back signed in. */
+  microsoftSignIn: (returnUrl: string) => `/api/auth/microsoft${query({ returnUrl })}`,
   devUsers: () => request<DevUser[]>('GET', '/auth/dev-users'),
   devLogin: (email: string) => request<Me>('POST', '/auth/dev-login', { email }),
 
@@ -150,6 +157,8 @@ export const api = {
   tasksToReview: () => request<ReviewTask[]>('GET', '/admin/tasks/review'),
   addTask: (task: NewTaskRequest) => request<AdminTask>('POST', '/admin/tasks', task),
   changeTask: (id: number, change: ChangeTaskRequest) => request<AdminTask>('PUT', `/admin/tasks/${id}`, change),
+  /** A fresh Timr export (tasks.js), sent as it is. */
+  importTasks: (file: Blob) => request<ImportReport>('POST', '/admin/tasks/import', file),
 
   /** Times are dates and times on the company clock, like 2026-12-03T08:30:00. Without one: now. */
   timerState: () => request<TimerState>('GET', '/time/state'),

@@ -10,7 +10,7 @@ import i18n from './i18n'
 interface Call { method: string; path: string; body: unknown; header: string | null }
 
 /** A small stand-in for the API: one person, remembered sign-in and language. */
-function fakeApi(options: { signedIn?: UserRole; language?: string; serverDown?: boolean; languageFails?: boolean } = {}) {
+function fakeApi(options: { signedIn?: UserRole; language?: string; serverDown?: boolean; languageFails?: boolean; published?: boolean } = {}) {
   const calls: Call[] = []
   const person = (role: UserRole): Me => ({ id: '1', name: `Test ${role}`, email: `${role}@test.local`, role, language: options.language ?? 'bs' })
   let me = options.signedIn ? person(options.signedIn) : null
@@ -22,6 +22,8 @@ function fakeApi(options: { signedIn?: UserRole; language?: string; serverDown?:
     calls.push({ method: init.method!, path, body, header: new Headers(init.headers).get('X-Xarp-Time') })
     switch (`${init.method} ${path}`) {
       case 'GET /api/auth/me': return me ? json(me) : new Response(null, { status: 401 })
+      // The published app offers only Microsoft; a developer's computer only the list of people.
+      case 'GET /api/auth/methods': return json(options.published ? { microsoft: true, dev: false } : { microsoft: false, dev: true })
       case 'GET /api/auth/dev-users': return json([
         { email: 'admin@test.local', name: 'Test admin', role: 'admin' },
         { email: 'employee@test.local', name: 'Test employee', role: 'employee' },
@@ -81,6 +83,21 @@ describe('sign-in', () => {
     await menu()
     expect(calls.length).toBeGreaterThan(2)
     expect(calls.every((c) => c.header === '1')).toBe(true)
+  })
+
+  it('in the published app offers Microsoft sign-in, coming back to the same page', async () => {
+    fakeApi({ published: true })
+    open('/vacation')
+    const link = await screen.findByRole('link', { name: /Prijavi se Microsoft nalogom/ })
+    expect(link).toHaveAttribute('href', '/api/auth/microsoft?returnUrl=%2Fvacation')
+    expect(screen.queryByRole('button', { name: /Test admin/ })).not.toBeInTheDocument()
+  })
+
+  it('says why Microsoft sign-in did not let someone in', async () => {
+    fakeApi({ published: true })
+    open('/?signin=unknown')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ovaj Microsoft nalog nije dodan u aplikaciju.')
+    expect(await screen.findByRole('link', { name: /Prijavi se Microsoft nalogom/ })).toHaveAttribute('href', '/api/auth/microsoft?returnUrl=%2F')
   })
 })
 

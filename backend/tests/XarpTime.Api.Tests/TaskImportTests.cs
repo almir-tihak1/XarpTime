@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
+using XarpTime.Api.Data;
 using XarpTime.Api.Features.Tasks;
 
 namespace XarpTime.Api.Tests;
@@ -68,5 +69,17 @@ public class TaskImportTests(ApiFixture api)
         var broken = TaskImport.Read(Export("""[1002,1001,"Entwicklung",1,"12345"]"""));
         await Assert.ThrowsAsync<FormatException>(() => TaskImport.RunAsync(db, broken, Now, default));
         Assert.Equal(0, await db.Tasks.CountAsync());
+    }
+
+    [Fact]
+    public async Task A_file_that_is_not_a_Timr_export_is_refused()
+    {
+        var admin = await api.SignedInAs(DevSeed.AdminEmail);
+        foreach (var text in new[] { "hello", "window.TIMR_TASKS = [{\"id\":1}];", Export("""[1002,1001,"Entwicklung",1,"12345"]""") })
+        {
+            var response = await admin.PostAsync("/api/admin/tasks/import", new StringContent(text, System.Text.Encoding.UTF8, "text/plain"));
+            Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Contains("notAnExport", await response.Content.ReadAsStringAsync());
+        }
     }
 }

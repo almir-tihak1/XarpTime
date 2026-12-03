@@ -161,7 +161,7 @@ Procjena je gruba, za jednu osobu puno radno vrijeme.
 | 4 | **Obračun:** račun sati, zaključavanje, dani bez unosa | svi kontrolni primjeri prolaze | 1,5 | gotovo |
 | 5 | **Validacije i izvještaji** (bez PDF-a) | brojevi se slažu s unosima | 1,5 | gotovo |
 | 6 | **Admin:** korisnici, početna stanja, postavke, historija | admin sve radi bez diranja baze | 1 | gotovo |
-| 7 | **Azure:** Microsoft prijava, objava, backup, sigurnosna provjera | vraćanje iz backupa isprobano | 1 | sljedeća |
+| 7 | **Azure:** Microsoft prijava, objava, backup, sigurnosna provjera | vraćanje iz backupa isprobano | 1 | gotovo lokalno; Azure čeka pretplatu |
 | | **Ukupno** | | **11** | |
 | 8 | **Probni mjesec** paralelno s Timrom, pa gašenje Timra | jedan mjesec zaključen i brojevi provjereni | + 1 mjesec | |
 
@@ -175,7 +175,9 @@ Procjena je gruba, za jednu osobu puno radno vrijeme.
 
 **Faza 6, odstupanja od plana:** nove adminske stranice su Osobe (dodavanje, podaci, početno stanje, ispravke i sve stavke računa) i Historija (filteri po osobi i vrsti izmjene). Dan početnog stanja je zapisan na osobi, a sati i dani početnog stanja su stavke računa kao i sve ostalo: izmjena dodaje stavke koje poništavaju stare i nove stavke, ništa se ne briše. Dan se može pomjeriti samo dok osobi nijedan mjesec nije zaključen. Godišnji dani odmora se dodaju 1. januara, od godine početka rada ili od prvog 1. januara poslije početnog stanja. Kad se promijeni prvi ili zadnji dan rada ili početno stanje, dani godine koja ih više ne dobija se vraćaju ispravkom (napomena `yearlyDays`). Novi broj dana godišnje vrijedi od sljedeće godine. Ispravka računa sati ili dana može imati samo datum poslije zadnjeg zaključanog mjeseca. Pravila (sati radnog dana, mjesečna norma, dani odmora za nove osobe) su u tabeli `settings`, u verzijama koje vrijede od prvog dana mjeseca; verzija se dodaje ili uklanja samo za mjesece koji nisu zaključeni. Admin mijenja tuđe sate na stranici Radno vrijeme, uz izbor osobe, i svaka izmjena traži razlog koji ide u historiju. Odsustvo za drugu osobu admin unosi na stranici Zahtjevi i ono je odmah odobreno. Meni pokazuje broj zahtjeva na čekanju i broj problema u provjerama. Historija vrste i statuse sada piše riječima (stariji razvojni zapisi imaju brojeve), a zadatke i osobe imenom. Datume i brojeve na bosanskom formatira aplikacija, ne browser, jer neki browseri nemaju bosanske podatke i pišu „2026 M12“ ili „Thu“; godina je bez tačke na kraju (3. 12. 2026), da rečenica ne završi s dvije tačke.
 
-Do faze 7 se radi s razvojnom prijavom, koja postoji samo u razvoju. Azure detalji zato mogu čekati.
+**Faza 7, odstupanja od plana:** Microsoft prijava, objava, backup i sigurnosna provjera su napravljeni i provjereni lokalno, ali na Azure još ništa nije postavljeno: za to trebaju pretplata, Microsoft 365 administrator za registraciju aplikacije i tvoja prijava. Cijeli postupak je u `docs/azure.md`, a sve što Azure treba (mreža, baza, Key Vault, aplikacija, logovi, identitet za GitHub) je u `infra/main.bicep`. Vraćanje iz backupa je isprobano lokalno: svih 11 tabela ima isti broj redova, a aplikacija nad vraćenom bazom daje iste odgovore kao nad originalom, osim brojeva verzija redova. Na Azureu se vraćanje isprobava prije puštanja u rad, po uputstvu. Osoba se prvom Microsoft prijavom poveže preko e-mail adrese, a poslije se prepoznaje po Microsoft ID-u, pa promjena e-maila ne smeta; povezivanje ide u historiju. Prvog admina aplikacija doda sama, samo dok je baza prazna. Zadaci iz Timra se na Azureu uvoze kroz aplikaciju (Zadaci → Uvoz iz Timra), jer baza nije dostupna izvana; komandna linija ostaje za razvoj. Objava ide ručno, dugmetom u GitHub Actions, a CI provjerava svaki push. Testovi za prijavu i sigurnost su napisani u ovoj fazi, iako su testovi inače ostavljeni za kasnije, jer su dio sigurnosne provjere. Sigurnosna zaglavlja (CSP) ne dozvoljavaju fontove kao `data:` adrese, pa ih Vite više ne ugrađuje u CSS.
+
+Razvojna prijava ostaje samo u razvoju. Objavljena aplikacija ima samo Microsoft prijavu i ne pokreće se bez nje.
 
 ## 9. Kasnije (ne koči početak)
 
@@ -189,7 +191,8 @@ Do faze 7 se radi s razvojnom prijavom, koja postoji samo u razvoju. Azure detal
 - Svaki endpoint ima izričitu dozvolu. Test prolazi kroz sve i provjerava da zaposleni ne može do tuđih podataka ni do admin funkcija.
 - Kolege u kalendaru vide samo „odsutan“, ne i razlog.
 - Lozinke i ključevi su u Azure Key Vaultu, ne u kodu. Baza nije otvorena na internet.
-- Automatski backup baze, uz probno vraćanje prije puštanja u rad.
+- Automatski backup baze (35 dana, bilo koji trenutak), uz probno vraćanje prije puštanja u rad. Server baze je zaključan protiv brisanja.
+- Šta je provjereno u fazi 7: `docs/azure.md`, „Security, as checked in phase 7“.
 
 ## Provjera
 

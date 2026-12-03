@@ -6,7 +6,7 @@ import { api, type AdminTask, type TaskCrumb } from '../../api/client'
 import { useDebounced } from '../../hooks/useDebounced'
 import { formatCount, formatDateTime } from '../../i18n/format'
 import { PageHeader } from '../PageHeader'
-import { AddTask, EditTask } from './TaskForms'
+import { AddTask, EditTask, ImportTasks } from './TaskForms'
 import { taskKeys } from './taskKeys'
 import css from './TasksPage.module.css'
 
@@ -127,6 +127,7 @@ export function TasksPage() {
         <aside className={css.side}>
           {selected !== null && <EditTask key={`edit-${selected}`} id={selected} at={at} path={crumbs.map((crumb) => crumb.name)} />}
           <AddTask key={`add-${at ?? 'top'}`} parent={node} waiting={level.isPending || level.isPlaceholderData} />
+          {at === null && <ImportTasks />}
         </aside>
       </div>
     </>

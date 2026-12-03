@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError, type AdminTask } from '../../api/client'
+import { formatCount } from '../../i18n/format'
 import { useToast } from '../../shell/useToast'
 import { taskKeys } from './taskKeys'
 import css from './TasksPage.module.css'
@@ -101,6 +102,59 @@ function EditForm({ task, above, problem, onProblem }: {
         <label className="chk"><input type="checkbox" checked={active} onChange={(event) => setActive(event.target.checked)} />{t('tasks.active')}</label>
         {problem && <p className="error" role="alert">{problem}</p>}
         <button className="btn primary" type="submit" disabled={save.isPending}>{task.needsReview ? t('tasks.saveChecked') : t('tasks.save')}</button>
+      </form>
+    </section>
+  )
+}
+
+/** A fresh export from Timr (tasks.js): known tasks are updated, new ones added, the ones gone from Timr switched off. */
+export function ImportTasks() {
+  const { t } = useTranslation()
+  const queries = useQueryClient()
+  const id = useId()
+  const [file, setFile] = useState<File | null>(null)
+  const [input, setInput] = useState(0)
+
+  const run = useMutation({
+    mutationFn: (chosen: File) => api.importTasks(chosen),
+    onSuccess: () => {
+      setFile(null)
+      // A new, empty file field.
+      setInput((n) => n + 1)
+      void queries.invalidateQueries({ queryKey: taskKeys.all })
+    },
+  })
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (file) run.mutate(file)
+  }
+
+  const report = run.data
+  return (
+    <section className="card" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>{t('tasks.import.title')}</h2>
+      <p className="sub">{t('tasks.import.intro')}</p>
+      <form className={css.form} onSubmit={submit} noValidate>
+        <div className="field">
+          <label className="lbl" htmlFor={`${id}-file`}>{t('tasks.import.file')}</label>
+          <input
+            key={input} className="input" id={`${id}-file`} type="file" accept=".js,text/javascript"
+            onChange={(event) => { setFile(event.target.files?.[0] ?? null); run.reset() }}
+          />
+        </div>
+        {run.isError && (
+          <p className="error" role="alert">
+            {run.error instanceof ApiError && run.error.code === 'notAnExport' ? t('tasks.import.notAnExport')
+              : run.error instanceof ApiError && run.error.code === 'tooLarge' ? t('tasks.import.tooLarge') : t('tasks.error.failed')}
+          </p>
+        )}
+        {report && (
+          <p className={css.note} role="status">
+            {t('tasks.import.done', { added: formatCount(report.added), updated: formatCount(report.updated), off: formatCount(report.switchedOff) })}
+          </p>
+        )}
+        <button className="btn" type="submit" disabled={!file || run.isPending}>{run.isPending ? t('tasks.import.running') : t('tasks.import.run')}</button>
       </form>
     </section>
   )

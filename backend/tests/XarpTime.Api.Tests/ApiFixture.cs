@@ -1,9 +1,13 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using NodaTime;
 using NodaTime.Serialization.SystemTextJson;
 using Testcontainers.PostgreSql;
@@ -18,6 +22,25 @@ public sealed class ApiFixture : IAsyncLifetime
 {
     /// <summary>Reads API answers the way the React app does.</summary>
     public static readonly JsonSerializerOptions Json = CreateJson();
+
+    public const string TestTenant = "11111111-2222-3333-4444-555555555555";
+    public const string TestClient = "66666666-7777-8888-9999-000000000000";
+
+    /// <summary>Microsoft sign-in as the published app has it, with a made-up tenant and registration.</summary>
+    public static readonly IReadOnlyDictionary<string, string?> ProductionSettings = new Dictionary<string, string?>
+    {
+        ["Entra:TenantId"] = TestTenant,
+        ["Entra:ClientId"] = TestClient,
+        ["Entra:ClientSecret"] = "not-a-real-secret",
+    };
+
+    /// <summary>Microsoft's addresses for the made-up tenant, so no test asks Microsoft for them.</summary>
+    private static readonly OpenIdConnectConfiguration MicrosoftAddresses = new()
+    {
+        Issuer = $"https://login.microsoftonline.com/{TestTenant}/v2.0",
+        AuthorizationEndpoint = $"https://login.microsoftonline.com/{TestTenant}/oauth2/v2.0/authorize",
+        TokenEndpoint = $"https://login.microsoftonline.com/{TestTenant}/oauth2/v2.0/token",
+    };
 
     private readonly PostgreSqlContainer database = new PostgreSqlBuilder("postgres:18.6").Build();
 
@@ -113,9 +136,17 @@ public sealed class ApiFixture : IAsyncLifetime
     }
 
     private WebApplicationFactory<Program> CreateApp(string environment) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(host => host
-            .UseEnvironment(environment)
-            .UseSetting("ConnectionStrings:Database", database.GetConnectionString()));
+        App(environment, environment == "Production" ? ProductionSettings : new Dictionary<string, string?>());
+
+    /// <summary>The app on the test database with these settings. Its startup runs at the first request.</summary>
+    public WebApplicationFactory<Program> App(string environment, IReadOnlyDictionary<string, string?> settings) =>
+        new WebApplicationFactory<Program>().WithWebHostBuilder(host =>
+        {
+            host.UseEnvironment(environment).UseSetting("ConnectionStrings:Database", database.GetConnectionString());
+            foreach (var (key, value) in settings) host.UseSetting(key, value);
+            host.ConfigureTestServices(services => services.PostConfigure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme,
+                options => options.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(MicrosoftAddresses)));
+        });
 }
 
 [CollectionDefinition(Name)]

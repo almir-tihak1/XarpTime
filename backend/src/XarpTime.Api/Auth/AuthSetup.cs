@@ -16,12 +16,26 @@ public static class Policies
 
 public static class AuthSetup
 {
-    public static void AddSessionAuth(this IServiceCollection services, IHostEnvironment environment)
+    /// <summary>
+    /// Our own session cookie, and Microsoft sign-in when the app is registered in Entra ID. Outside development the
+    /// app does not start without it, because there is no other way in.
+    /// </summary>
+    public static void AddSessionAuth(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
-        services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
+        var entra = configuration.GetSection(EntraSettings.Section).Get<EntraSettings>() ?? new EntraSettings();
+        if (!environment.IsDevelopment() && !entra.IsConfigured)
+        {
+            throw new InvalidOperationException(
+                "Microsoft sign-in is not configured. Set Entra:TenantId, Entra:ClientId and Entra:ClientSecret (see docs/azure.md).");
+        }
+        services.AddSingleton(entra);
+
+        var authentication = services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(options =>
             {
-                options.Cookie.Name = "xarp.session";
+                // __Host-: the browser keeps it only for this exact site, over HTTPS, for every path.
+                options.Cookie.Name = environment.IsDevelopment() ? "xarp.session" : "__Host-xarp.session";
+                options.Cookie.Path = "/";
                 options.Cookie.HttpOnly = true;
                 options.Cookie.SameSite = SameSiteMode.Lax;
                 options.Cookie.SecurePolicy = environment.IsDevelopment()
@@ -35,6 +49,7 @@ public static class AuthSetup
                 options.Events.OnRedirectToAccessDenied = context => Status(context, StatusCodes.Status403Forbidden);
                 options.Events.OnValidatePrincipal = RefreshFromDatabase;
             });
+        if (entra.IsConfigured) authentication.AddMicrosoftSignIn(entra);
 
         services.AddAuthorizationBuilder()
             .AddPolicy(Policies.Employee, policy => policy.RequireAuthenticatedUser())
