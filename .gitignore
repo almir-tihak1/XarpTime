@@ -1,0 +1,24 @@
+# Business data exported from Timr (real order and company names): never in git.
+# The prototype and its tasks.js stay in Desktop/Xarp Tec Time 1; this is a safety net.
+tasks.js
+/prototype/
+
+# .NET
+bin/
+obj/
+*.user
+.vs/
+
+# Frontend
+node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+appsettings.*.local.json
+# Local tool settings with paths of this computer
+.claude/

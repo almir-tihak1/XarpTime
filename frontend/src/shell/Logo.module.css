@@ -1,0 +1,15 @@
+.logo { display: inline-flex; flex-direction: column; align-items: center; line-height: 1; color: var(--brand); align-self: flex-start; padding: 2px 4px; }
+.row { display: flex; align-items: center; gap: 6px; font-family: var(--logo); font-weight: 600; font-size: 20px; letter-spacing: .04em; }
+.row svg { width: 25px; height: 29px; }
+.rays { opacity: .45; }
+.slogan { font-family: var(--logo); font-weight: 500; font-size: 7.2px; letter-spacing: .2em; margin-top: 4px; color: var(--muted); text-transform: uppercase; white-space: nowrap; }
+
+.large { align-items: flex-start; padding: 0; }
+.large .row { font-size: clamp(24px, 1.1vw + 14px, 40px); gap: 8px; }
+.large .row svg { width: 1.2em; height: 1.4em; }
+.large .slogan { font-size: clamp(9px, .3vw + 6px, 13px); color: var(--brand-2); }
+
+@media (max-width: 820px) {
+  .logo:not(.large) { margin-right: auto; }
+  .logo:not(.large) .slogan { display: none; }
+}

@@ -1,0 +1,190 @@
+# Xarp Tec Time: plan prelaska na .NET, React i PostgreSQL
+
+Plan je odobren 1.12.2026. Radi se faza po faza, a svaku fazu pregledaš i odobriš prije sljedeće.
+
+## Gdje je šta
+
+| Folder na Desktopu | Šta je |
+|---|---|
+| `Xarp Tec Time 1` | **prototip**: `index.html` i `tasks.js`. Ostaje netaknut, kao uzor za izgled i pravila |
+| `XarpTime` | **nova aplikacija**: sav novi kod, git, testovi i ovaj plan |
+
+Kod se piše ispočetka, ne kopira se 1:1 iz prototipa.
+
+**Ishod:** web aplikacija na Azureu u kojoj se zaposleni prijavljuju Microsoft nalogom, unose sate i odmor, a admin odobrava i zaključava mjesec.
+
+## 1. Dogovorena pravila
+
+**Prijava**
+- Microsoft nalog firme. Ulazi samo ko je dodan u aplikaciju.
+- Dvije uloge: zaposleni (samo svoje) i admin (sve). Uloge su u našoj bazi i provjerava ih backend.
+- Ko ode iz firme se deaktivira, a njegovi sati ostaju.
+
+**Sati**
+- Norma je fiksnih 150 h mjesečno. Dan je 7,5 h. Radni dan je svaki od ponedjeljka do petka, bez praznika.
+- Rezultat mjeseca = odrađeni sati + priznati sati (bolovanje i plaćeno odsustvo, 7,5 h po danu) − 150.
+- Rezultat ide na račun sati, u plus ili minus, i prenosi se bez roka, i u novu godinu.
+- Jedan aktivan tajmer, bez preklapanja i bez budućih sati. Unos preko ponoći se dijeli po danima.
+- Pauza je neplaćena i unosi je zaposleni.
+
+**Odmor**
+- 25 dana godišnje kao početna vrijednost. Admin mijenja broj po osobi i unosi početno stanje. Neiskorišteno se prenosi bez roka.
+- Dan odmora skida 1 dan, a 7,5 h se skida samo od sebe, jer tog dana nema odrađenih sati. **Sati se nikad ne oduzimaju drugi put.**
+- **Radni dan bez unosa i bez odsustva = slobodan dan:** skida 1 dan odmora. Obračunava se tek kad admin zaključa mjesec, da zaposleni stigne dodati zaboravljen unos.
+- Bolovanje, plaćeno i neplaćeno odsustvo se upisuju i ne skidaju dan odmora.
+- Ko nema viška sati ili dana, ide u minus, i to se jasno vidi.
+
+**Odobravanje**
+- Sve odobrava admin. Adminov zahtjev se odobrava odmah, uz zapis u historiji.
+- Zahtjev na čekanju zaposleni povlači sam. Otkazivanje odobrenog potvrđuje admin. Ništa se ne briše.
+- Mjesec zaključava admin. Poslije toga se mijenja samo otključavanjem uz razlog.
+- Admin smije mijenjati tuđe sate uz razlog, i svaka izmjena se bilježi.
+
+### Kontrolni primjeri (postaju automatski testovi)
+
+| Primjer, 7,5 h dnevno | Sati | Dani odmora |
+|---|---|---|
+| Februar 2026, svih 20 dana odrađeno | 0 | 0 |
+| Februar 2026, 15 dana rada + 5 dana odmora | −37,5 | −5 |
+| Februar 2026, 15 dana rada + 5 dana bez unosa | −37,5 | −5 |
+| Februar 2026, 15 dana rada + 5 dana bolovanja | 0 | 0 |
+| Februar 2026, 15 dana rada + 5 dana neplaćenog | −37,5 | 0 |
+| Juli 2026, svih 23 dana odrađeno | +22,5 | 0 |
+| Početno 40 h i 25 dana, pa februar s 5 dana odmora | ostaje 2,5 | ostaje 20 |
+
+### Pretpostavke (ispravi ako nije tako)
+- Početak ili kraj rada usred mjeseca: norma se smanjuje srazmjerno radnim danima, a dani prije početka ne skidaju odmor.
+- Dani prije puštanja aplikacije u rad se ne obračunavaju. Za njih vrijedi početno stanje.
+- Pola dana odmora ostaje kao u prototipu (0,5 dana). Ako tog dana nema nikakvog unosa, računa se cijeli dan.
+
+## 2. Tehnologija
+
+| Dio | Izbor |
+|---|---|
+| Backend | .NET 10 LTS, ASP.NET Core, EF Core + Npgsql, NodaTime |
+| Baza | PostgreSQL 18 (lokalno kroz Docker) |
+| Frontend | React + TypeScript + Vite, React Router, TanStack Query, react-i18next (bs, en), CSS Modules |
+| Prijava | Microsoft Entra ID (OpenID Connect) i HttpOnly kolačić. Tokeni nikad ne dolaze u browser |
+| Testovi | xUnit, Testcontainers (prava PostgreSQL baza), Vitest, Playwright |
+| Hosting | Azure App Service + Azure Database for PostgreSQL |
+
+- Jedna aplikacija: .NET servira API i React s iste adrese. Za 11 ljudi nema mikroservisa.
+- Bez MediatR i AutoMappera (komercijalna licenca, a ne trebaju). Za PDF kasnije MigraDoc.
+- Vremena se čuvaju u UTC (`timestamptz`), a računaju u zoni `Europe/Sarajevo`.
+
+## 3. Struktura projekta (`Desktop\XarpTime`)
+
+```
+backend/
+  src/XarpTime.Core/     entiteti i proračuni, bez baze
+  src/XarpTime.Api/      endpointi po temama, EF Core, prijava, migracije
+  tests/                 XarpTime.Core.Tests, XarpTime.Api.Tests
+frontend/                React aplikacija
+docs/plan.md             ovaj plan
+docker-compose.yml       PostgreSQL za razvoj
+```
+
+`tasks.js` ima stvarne nazive naloga i firmi. Ostaje u folderu prototipa i nikad ne ide u git.
+
+## 4. Baza
+
+Sve tabele do kolone su u [baza.md](baza.md). Najveća promjena u odnosu na spisak ispod: pauze su u tabeli `time_entries`, zajedno s radom, da baza sama spriječi preklapanje rada i pauze.
+
+| Tabela | Bitno |
+|---|---|
+| `users` | Microsoft ID, email, uloga, aktivan, početak i kraj rada, jezik |
+| `settings` | 150 h, 7,5 h, 25 dana, uz datum od kada vrijede, da izmjena ne mijenja stare mjesece |
+| `tasks` | roditelj, naziv, broj, putanja broja (100-12345-111), tekst za pretragu, aktivan, knjiživ, Timr ID |
+| `time_entries` | osoba, zadatak, bilješka, početak, kraj |
+| `breaks` | osoba, početak, kraj |
+| `absences` | vrsta, od, do, pola dana, status, ko je i kada odlučio |
+| `balance_entries` | račun sati i račun dana: početno stanje, godišnjih 25, odmor, mjesec, ispravka |
+| `month_closings` | osoba, mjesec, odrađeno, priznato, norma, rezultat, ko je zaključao |
+| `ignored_checks` | zanemarena upozorenja |
+| `audit_log` | ko, kada, šta, staro i novo stanje, razlog |
+
+- **Stanje je zbir stavki** iz `balance_entries`. Tako se prenos iz godine u godinu dešava sam, a svaka promjena ima trag.
+- **Baza sama brani pravila:** jedinstveni indeks za jedan aktivan tajmer po osobi i exclusion constraint protiv preklapanja.
+- Otključavanje mjeseca pravi suprotne stavke, ne briše stare. Mjeseci se zaključavaju redom.
+- `xmin` čuva od toga da dvije izmjene pregaze jedna drugu (u prototipu se prepisuje cijeli dokument).
+
+## 5. API
+
+| Grupa | Šta radi |
+|---|---|
+| `/auth` | prijava, odjava, ko sam |
+| `/tasks` | pretraga, djeca zadatka, zadnje korišteni; admin: dodaj, izmijeni, deaktiviraj |
+| `/timer` | start, stop, promjena zadatka, pauza |
+| `/entries`, `/breaks` | unosi po periodu, dodaj, izmijeni, obriši |
+| `/absences` | zahtjev, povlačenje, odobri, odbij, timski kalendar |
+| `/balances` | račun sati i dana |
+| `/months` | pregled prije zaključavanja, zaključaj, otključaj |
+| `/checks`, `/reports` | upozorenja i izvještaji |
+| `/admin` | korisnici, postavke, historija izmjena |
+
+React tipovi se generišu iz OpenAPI opisa, da backend i frontend ne odu u različitim smjerovima. Zaposleni u API-ju nikad ne šalje tuđi ID za svoje podatke: osoba se uzima iz prijave.
+
+## 6. Šta se uzima iz prototipa (`Xarp Tec Time 1\index.html`)
+
+| Dio | Gdje | Kako |
+|---|---|---|
+| Boje, fontovi, logo | 9–25 | CSS varijable se prenose direktno |
+| Unos vremena (8 → 08:00, 830 → 08:30) | `parseTime`, 1249 | isto u TypeScriptu, s testovima |
+| Tajmer, promjena, pauza | 1500–1560 | pravila idu u backend |
+| Neaktivnost od 10 min | `activity`, 1627 | ostaje u browseru |
+| Preklapanje i sati po periodu | `overlap`, 1231 | u `XarpTime.Core` |
+| Radni dani odmora | `bookingDaysIn`, 1209 | u `XarpTime.Core` |
+| Rezultat mjeseca | `monthStats`, 2087 | nova pravila iz tačke 1 |
+| Osam provjera | `checksFor`, 2159 | u `XarpTime.Core` |
+| Periodi izvještaja | `periodFor`, 2299 | frontend |
+| Pretraga zadataka | `rebuildTasks` 949, `buildPal` 2678 | na serveru, najviše 60 rezultata |
+
+**Greške prototipa koje se ne prenose:** svako može izabrati Admin; svako može mijenjati svoj broj dana (1987); otkazan odmor se briše bez traga (2058); mjesec bez ijednog unosa se preskače (2100); izmjena postavki mijenja stare mjesece; pauze i zanemarena upozorenja ostaju samo u browseru; sati poslije ponoći se ne broje u provjeri dana (provjera 7).
+
+## 7. Zadaci
+
+- Jednokratni uvoz iz `Xarp Tec Time 1\tasks.js`: 30 glavnih i 100.000 Acme stavki. Podaci su čisti (nema duplih ID-eva ni siročadi), ali 30 glavnih nema Timr ID, pa dobijaju naše.
+- Prije puštanja u rad uraditi **svjež izvoz iz Timra**, jer je ovaj od 19.10.2026.
+- Pretraga po broju (100-12345) i po riječima kroz cijelu putanju, uz `pg_trgm` indeks.
+- Ako nalog ne postoji, zaposleni unese broj i radi dalje, kao u prototipu. Adminu se označi „za provjeru“. Zato izvor novih naloga može čekati.
+
+## 8. Faze
+
+Procjena je gruba, za jednu osobu puno radno vrijeme.
+
+| # | Faza | Gotovo kad | Sedmica | Stanje |
+|---|---|---|---|---|
+| 0 | **Temelj:** git, projekti, Docker baza, testovi, razvojna prijava, izgled i meni, bs/en | aplikacija se pokreće, testovi prolaze | 1 | gotovo |
+| 1 | **Zadaci:** uvoz, pretraga, stranica Tasks | 100.000 zadataka u bazi, pretraga ispod 300 ms | 1 | sljedeća |
+| 2 | **Radno vrijeme:** tajmer, pauze, unosi, sedmica | isti dan rada na dva uređaja daje isto stanje | 2,5 | |
+| 3 | **Odsustva:** zahtjevi, odobravanje, kalendar, stanje dana | prolazi cijeli tok zahtjeva | 1,5 | |
+| 4 | **Obračun:** račun sati, zaključavanje, dani bez unosa | svi kontrolni primjeri prolaze | 1,5 | |
+| 5 | **Validacije i izvještaji** (bez PDF-a) | brojevi se slažu s unosima | 1,5 | |
+| 6 | **Admin:** korisnici, početna stanja, postavke, historija | admin sve radi bez diranja baze | 1 | |
+| 7 | **Azure:** Microsoft prijava, objava, backup, sigurnosna provjera | vraćanje iz backupa isprobano | 1 | |
+| | **Ukupno** | | **11** | |
+| 8 | **Probni mjesec** paralelno s Timrom, pa gašenje Timra | jedan mjesec zaključen i brojevi provjereni | + 1 mjesec | |
+
+Do faze 7 se radi s razvojnom prijavom, koja postoji samo u razvoju. Azure detalji zato mogu čekati.
+
+## 9. Kasnije (ne koči početak)
+
+- **Izvor novih Acme naloga** kad se Timr ugasi (Timr ima REST API, treba provjeriti).
+- **PDF za Acme.** Mora biti gotov prije gašenja Timra ako se njime pravdaju sati. Slova č, ć, đ se u sadašnjem PDF-u gube, u novom neće.
+- Obavještenja, Azure detalji (pretplata, Microsoft 365 administrator), datum početka.
+- Provjeriti s knjigovodstvom pravila za odmor i čuvanje evidencije u BiH.
+
+## 10. Sigurnost
+
+- Svaki endpoint ima izričitu dozvolu. Test prolazi kroz sve i provjerava da zaposleni ne može do tuđih podataka ni do admin funkcija.
+- Kolege u kalendaru vide samo „odsutan“, ne i razlog.
+- Lozinke i ključevi su u Azure Key Vaultu, ne u kodu. Baza nije otvorena na internet.
+- Automatski backup baze, uz probno vraćanje prije puštanja u rad.
+
+## Provjera
+
+1. `docker compose up -d`, pa `dotnet test backend/XarpTime.slnx`: proračuni, kontrolni primjeri i API nad pravom PostgreSQL bazom.
+2. `npm test` i `npx playwright test` u `frontend`. Playwright prolazi glavne tokove: prijava, tajmer, pauza, zahtjev za odmor, odobravanje, zaključavanje mjeseca, oba jezika i širina telefona.
+3. Uporedba s prototipom: isti unosi kroz `overlap`, `bookingDaysIn` i `parseTime` u Node-u i kroz novi kod moraju dati isto. Razlike su dozvoljene samo gdje su pravila namjerno promijenjena.
+4. Ručno: prototip i nova aplikacija jedno pored drugog, stranicu po stranicu.
+5. Probni mjesec: sati svih 11 ljudi iz Timra i iz nove aplikacije se porede prije gašenja Timra.

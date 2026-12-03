@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/XarpTime.Api/XarpTime.Api.csproj" />
+    <Project Path="src/XarpTime.Core/XarpTime.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/XarpTime.Api.Tests/XarpTime.Api.Tests.csproj" />
+    <Project Path="tests/XarpTime.Core.Tests/XarpTime.Core.Tests.csproj" />
+  </Folder>
+</Solution>

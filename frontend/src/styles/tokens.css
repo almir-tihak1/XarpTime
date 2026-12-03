@@ -1,0 +1,15 @@
+/* Xarp Tec brand: white ground, logo green as the accent. Same values as the prototype. */
+:root {
+  --bg: #FFFFFF; --side: #F6F9F2; --sunken: #F2F6EE; --line: #E3EADB; --line-strong: #CBD7BF; --we: #D9DCD7;
+  --fg: #17220F; --muted: #5B6851; --faint: #8A9680;
+  --brand: #3E5F2B; --brand-2: #5E8A3E; --brand-soft: #E9F1E1; --brand-ink: #FFFFFF;
+  --live: #4E8A2A; --warn: #A85A0C; --warn-soft: #FBEEDD; --danger: #A8452F; --danger-soft: #F7E4DE;
+  --vac: #5E8A3E; --comp: #2E7A74; --sick: #B4553C; --other: #4D6A9A;
+  --c0: #3E5F2B; --c1: #2E7A74; --c2: #B07A1E; --c3: #A8452F; --c4: #4D6A9A; --c5: #7D4F86;
+  --logo: 'Montserrat Variable', 'Segoe UI', system-ui, sans-serif;
+  --display: 'Bricolage Grotesque Variable', 'Segoe UI', system-ui, sans-serif;
+  --body: 'Figtree Variable', 'Segoe UI', system-ui, sans-serif;
+  --mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
+  --r: 10px;
+  color-scheme: light;
+}

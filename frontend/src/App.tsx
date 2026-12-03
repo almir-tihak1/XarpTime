@@ -1,0 +1,41 @@
+import { useEffect } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Navigate, Route, Routes } from 'react-router'
+import { useMe } from './auth/useMe'
+import { isLanguage } from './i18n'
+import { ComingSoonPage } from './pages/ComingSoonPage'
+import { LoginPage } from './pages/LoginPage'
+import { MessagePage } from './pages/MessagePage'
+import { pages } from './shell/navigation'
+import { Shell } from './shell/Shell'
+
+export function App() {
+  const { t, i18n } = useTranslation()
+  const { data: me, isPending, isError, refetch } = useMe()
+
+  // After sign-in the language saved on the account wins over the one used on the sign-in page.
+  const accountLanguage = me?.language
+  useEffect(() => {
+    if (isLanguage(accountLanguage)) void i18n.changeLanguage(accountLanguage)
+  }, [accountLanguage, i18n])
+
+  if (isPending) return <MessagePage text={t('loading')} />
+  if (isError) return <MessagePage text={t('error.noServer')} action={{ label: t('error.retry'), run: () => void refetch() }} />
+  if (!me) return <LoginPage />
+
+  return (
+    <Routes>
+      <Route element={<Shell me={me} />}>
+        <Route index element={<Navigate to="/hours" replace />} />
+        {pages.map((page) => (
+          <Route
+            key={page.id}
+            path={page.id}
+            element={page.adminOnly && me.role !== 'admin' ? <MessagePage text={t('error.notAllowed')} /> : <ComingSoonPage page={page} />}
+          />
+        ))}
+        <Route path="*" element={<MessagePage text={t('error.notFound')} />} />
+      </Route>
+    </Routes>
+  )
+}
