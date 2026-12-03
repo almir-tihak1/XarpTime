@@ -17,4 +17,8 @@ public static class ApiProblem
 
     public static bool IsUniqueViolation(this DbUpdateException error) =>
         error.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
+
+    /// <summary>The database refused a change to time or an absence in a month that is closed (a trigger).</summary>
+    public static bool IsMonthClosed(this DbUpdateException error) =>
+        error.InnerException is PostgresException { SqlState: PostgresErrorCodes.RaiseException, MessageText: "month_closed" };
 }

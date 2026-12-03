@@ -1571,6 +1571,251 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/extra": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    year?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HoursAccount"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/extra": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    year?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TeamHours"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/months": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    month?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MonthOverview"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/months/{month}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    month: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CloseRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CloseResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/months/{month}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    month: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReopenRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MonthOverview"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1615,6 +1860,7 @@ export interface components {
             personName: string;
             /** Format: double */
             daysLeft: number;
+            locked: boolean;
             absence: components["schemas"]["AbsenceView"];
         };
         AdminAbsences: {
@@ -1659,6 +1905,15 @@ export interface components {
             /** Format: uint32 */
             version: number;
         };
+        CloseRequest: {
+            people: string[];
+        };
+        CloseResult: {
+            overview: components["schemas"]["MonthOverview"];
+            refused: components["schemas"]["Refusal"][];
+        };
+        /** @enum {unknown} */
+        CloseState: "closed" | "ready" | "blocked" | "beforeStart";
         DaysBalance: {
             /** Format: int32 */
             year: number;
@@ -1674,6 +1929,8 @@ export interface components {
             planned: number;
             /** Format: double */
             requested: number;
+            /** Format: double */
+            unrecorded: number;
         };
         DayTotal: {
             date: components["schemas"]["LocalDate"];
@@ -1681,6 +1938,8 @@ export interface components {
             worked: number;
             /** Format: int32 */
             target: number;
+            /** Format: int32 */
+            recognized: number;
         };
         DevLoginRequest: {
             email: string;
@@ -1697,6 +1956,7 @@ export interface components {
             days: components["schemas"]["DayTotal"][];
             entries: components["schemas"]["EntryView"][];
             absences: components["schemas"]["AbsenceView"][];
+            closedThrough: null | components["schemas"]["LocalDate"];
         };
         EntryChange: {
             /** Format: int64 */
@@ -1724,6 +1984,21 @@ export interface components {
             /** Format: uint32 */
             version: number;
         };
+        HoursAccount: {
+            /** Format: int32 */
+            year: number;
+            /** Format: int32 */
+            firstYear: number;
+            countedFrom: components["schemas"]["LocalDate"];
+            /** Format: int32 */
+            balance: number;
+            /** Format: int32 */
+            opening: number;
+            /** Format: int32 */
+            yearResult: number;
+            closedThrough: null | components["schemas"]["LocalDate"];
+            months: components["schemas"]["MonthView"][];
+        };
         HttpValidationProblemDetails: {
             type?: null | string;
             title?: null | string;
@@ -1749,9 +2024,66 @@ export interface components {
             role: components["schemas"]["UserRole"];
             language: string;
         };
+        MonthOverview: {
+            month: components["schemas"]["LocalDate"];
+            isOver: boolean;
+            people: components["schemas"]["MonthPerson"][];
+        };
+        MonthPerson: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            isActive: boolean;
+            state: components["schemas"]["CloseState"];
+            blocker: null | string;
+            waitsFor: null | components["schemas"]["LocalDate"];
+            figures: null | components["schemas"]["MonthView"];
+            /** Format: int32 */
+            balance: null | number;
+            /** Format: double */
+            daysLeft: null | number;
+            canReopen: boolean;
+            /** Format: uint32 */
+            version: null | number;
+            reopenings: components["schemas"]["Reopening"][];
+        };
+        /** @enum {unknown} */
+        MonthState: "running" | "waiting" | "closed";
+        MonthView: {
+            month: components["schemas"]["LocalDate"];
+            state: components["schemas"]["MonthState"];
+            from: components["schemas"]["LocalDate"];
+            to: components["schemas"]["LocalDate"];
+            /** Format: int32 */
+            workdays: number;
+            /** Format: int32 */
+            norm: number;
+            /** Format: int32 */
+            worked: number;
+            /** Format: int32 */
+            recognized: number;
+            /** Format: int32 */
+            result: number;
+            /** Format: double */
+            vacation: number;
+            /** Format: double */
+            sick: number;
+            /** Format: double */
+            paidLeave: number;
+            /** Format: double */
+            unpaid: number;
+            /** Format: double */
+            unrecorded: number;
+            unrecordedDates: string[];
+            /** Format: int32 */
+            balanceAfter: null | number;
+            closedBy: null | string;
+            closedAt: null | components["schemas"]["Instant"];
+        };
         MyAbsences: {
             balance: components["schemas"]["DaysBalance"];
             absences: components["schemas"]["AbsenceView"][];
+            closedThrough: null | components["schemas"]["LocalDate"];
         };
         NewEntryRequest: {
             /** Format: int64 */
@@ -1775,6 +2107,30 @@ export interface components {
             worked: number;
             /** Format: int32 */
             target: number;
+            /** Format: int32 */
+            recognized: number;
+        };
+        Refusal: {
+            /** Format: uuid */
+            personId: string;
+            code: string;
+        };
+        Reopening: {
+            closedAt: components["schemas"]["Instant"];
+            reopenedAt: components["schemas"]["Instant"];
+            reopenedBy: string;
+            reason: string;
+            /** Format: int32 */
+            result: number;
+            /** Format: double */
+            unrecorded: number;
+        };
+        ReopenRequest: {
+            /** Format: uuid */
+            personId: string;
+            /** Format: uint32 */
+            version: number;
+            reason: null | string;
         };
         ReviewTask: {
             /** Format: int64 */
@@ -1847,6 +2203,30 @@ export interface components {
             from: components["schemas"]["LocalDate"];
             to: components["schemas"]["LocalDate"];
             people: components["schemas"]["TeamPerson"][];
+        };
+        TeamHours: {
+            /** Format: int32 */
+            year: number;
+            months: string[];
+            people: components["schemas"]["TeamHoursPerson"][];
+        };
+        TeamHoursPerson: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            isMe: boolean;
+            isActive: boolean;
+            /** Format: int32 */
+            balance: number;
+            /** Format: int32 */
+            yearResult: number;
+            months: components["schemas"]["TeamMonth"][];
+        };
+        TeamMonth: {
+            month: components["schemas"]["LocalDate"];
+            state: components["schemas"]["MonthState"];
+            /** Format: int32 */
+            result: number;
         };
         TeamPerson: {
             /** Format: uuid */

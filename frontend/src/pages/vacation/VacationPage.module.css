@@ -37,6 +37,7 @@
 .decided { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
 .note { color: var(--muted); max-width: 280px; overflow-wrap: anywhere; }
 .actions { text-align: right; white-space: nowrap; }
+.locked { color: var(--muted); font-size: 12px; }
 .actions :global(.btn) + :global(.btn) { margin-left: 4px; }
 
 @media (max-width: 1100px) {

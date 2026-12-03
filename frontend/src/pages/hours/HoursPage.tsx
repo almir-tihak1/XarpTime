@@ -78,18 +78,22 @@ function liveMinutes(state: TimerState, now: number) {
   return state.running ? Math.max(0, Math.floor((now - Date.parse(state.now)) / 60_000)) : 0
 }
 
+/** Worked time plus recognized sick and paid leave, against the norm. */
 function Tile({ label, progress, extra }: { label: string; progress: Progress; extra: number }) {
   const { t } = useTranslation()
-  const worked = progress.worked + extra
-  const left = progress.target - worked
+  const counted = progress.worked + progress.recognized + extra
+  const left = progress.target - counted
   return (
     <div>
       <span className="lbl">{label}</span>
-      <div className={css.value}><b>{hm(worked)}</b><span>{t('hours.of', { target: hm(progress.target) })}</span></div>
+      <div className={css.value}><b>{hm(counted)}</b><span>{t('hours.of', { target: hm(progress.target) })}</span></div>
       <span className={css.bar}>
-        <i style={{ width: `${progress.target ? Math.min(100, (worked / progress.target) * 100) : 0}%`, background: progress.target && left <= 0 ? 'var(--brand)' : undefined }} />
+        <i style={{ width: `${progress.target ? Math.min(100, (counted / progress.target) * 100) : 0}%`, background: progress.target && left <= 0 ? 'var(--brand)' : undefined }} />
       </span>
-      <small>{!progress.target ? t('hours.noTarget') : left > 0 ? t('hours.toGo', { time: hm(left) }) : t('hours.over', { time: hm(-left) })}</small>
+      <small>
+        {!progress.target ? t('hours.noTarget') : left > 0 ? t('hours.toGo', { time: hm(left) }) : t('hours.over', { time: hm(-left) })}
+        {progress.recognized > 0 && ` · ${t('hours.recognized', { time: hm(progress.recognized) })}`}
+      </small>
     </div>
   )
 }

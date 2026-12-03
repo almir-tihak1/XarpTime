@@ -7,6 +7,7 @@ using Npgsql;
 using XarpTime.Api.Audit;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
+using XarpTime.Api.Features.Settlement;
 using XarpTime.Core.Absences;
 using XarpTime.Core.Time;
 using XarpTime.Core.Users;
@@ -18,7 +19,8 @@ public record AbsenceView(
     Guid Id, AbsenceKind Kind, LocalDate FirstDay, LocalDate LastDay, bool HalfDay, decimal Days, string? Note,
     AbsenceStatus Status, Instant RequestedAt, string? DecidedBy, Instant? DecidedAt, string? DecisionNote, uint Version);
 
-public record MyAbsences(DaysBalance Balance, List<AbsenceView> Absences);
+/// <summary>Every day up to <paramref name="ClosedThrough"/> is in a closed month: absences there cannot change.</summary>
+public record MyAbsences(DaysBalance Balance, List<AbsenceView> Absences, LocalDate? ClosedThrough);
 
 /// <summary>A new absence. An admin's own absence is approved at once.</summary>
 public record AbsenceRequest(AbsenceKind Kind, LocalDate FirstDay, LocalDate LastDay, bool HalfDay, string? Note);
@@ -54,7 +56,7 @@ public static class AbsenceEndpoints
         var balance = await VacationBalance.OfAsync(db, user, WorkCalendar.DayOf(now), now, cancel);
         var absences = await db.Absences.AsNoTracking().Where(a => a.UserId == user.Id)
             .OrderByDescending(a => a.FirstDay).ThenByDescending(a => a.RequestedAt).ToListAsync(cancel);
-        return TypedResults.Ok(new MyAbsences(balance, await ToViewsAsync(db, absences, cancel)));
+        return TypedResults.Ok(new MyAbsences(balance, await ToViewsAsync(db, absences, cancel), await SettlementBook.ClosedThroughAsync(db, user.Id, cancel)));
     }
 
     /// <summary>Who is away from one date to another: everyone employed then, the signed-in person first.</summary>
@@ -211,6 +213,10 @@ public static class AbsenceEndpoints
         catch (DbUpdateConcurrencyException)
         {
             return ApiProblem.Conflict("changedMeanwhile");
+        }
+        catch (DbUpdateException error) when (error.IsMonthClosed())
+        {
+            return ApiProblem.Conflict("monthClosed");
         }
         catch (DbUpdateException error) when (error.InnerException is PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation })
         {

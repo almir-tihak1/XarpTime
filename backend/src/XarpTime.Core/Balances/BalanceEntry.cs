@@ -49,6 +49,9 @@ public class BalanceEntry
 
     public Guid? AbsenceId { get; init; }
 
+    /// <summary>The closed month the line comes from, for month results and days without entries.</summary>
+    public Guid? MonthClosingId { get; init; }
+
     public string? Note { get; init; }
 
     public Instant CreatedAt { get; init; }

@@ -33,6 +33,17 @@ export type TeamPerson = Schemas['TeamPerson']
 export type TeamAbsence = Schemas['TeamAbsence']
 export type AdminAbsence = Schemas['AdminAbsence']
 export type AdminAbsences = Schemas['AdminAbsences']
+export type MonthState = Schemas['MonthState']
+export type MonthView = Schemas['MonthView']
+export type HoursAccount = Schemas['HoursAccount']
+export type TeamHours = Schemas['TeamHours']
+export type TeamHoursPerson = Schemas['TeamHoursPerson']
+export type TeamMonth = Schemas['TeamMonth']
+export type CloseState = Schemas['CloseState']
+export type MonthPerson = Schemas['MonthPerson']
+export type MonthOverview = Schemas['MonthOverview']
+export type Reopening = Schemas['Reopening']
+export type CloseResult = Schemas['CloseResult']
 /** What an admin does with a request: approve or reject it, cancel an approved absence, or refuse a cancellation. */
 export type AbsenceDecisionKind = 'approve' | 'reject' | 'cancel' | 'keep'
 
@@ -128,4 +139,12 @@ export const api = {
   adminAbsences: () => request<AdminAbsences>('GET', '/admin/absences'),
   decideAbsence: (id: string, decision: AbsenceDecisionKind, version: number, reason?: string | null) =>
     request<AbsenceView>('POST', `/admin/absences/${id}/${decision}`, { version, reason: reason || null }),
+
+  /** Months are the first day, like 2026-11-01; the API takes them as 2026-11. */
+  hoursAccount: (year?: number) => request<HoursAccount>('GET', `/extra${query({ year })}`),
+  teamHours: (year?: number) => request<TeamHours>('GET', `/admin/extra${query({ year })}`),
+  monthOverview: (month?: string) => request<MonthOverview>('GET', `/admin/months${query({ month: month?.slice(0, 7) })}`),
+  closeMonth: (month: string, people: string[]) => request<CloseResult>('POST', `/admin/months/${month.slice(0, 7)}/close`, { people }),
+  reopenMonth: (month: string, personId: string, version: number, reason: string) =>
+    request<MonthOverview>('POST', `/admin/months/${month.slice(0, 7)}/reopen`, { personId, version, reason }),
 }

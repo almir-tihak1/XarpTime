@@ -7,6 +7,7 @@ using Npgsql;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
 using XarpTime.Api.Features.Absences;
+using XarpTime.Api.Features.Settlement;
 using XarpTime.Api.Features.Tasks;
 using XarpTime.Core.Absences;
 using XarpTime.Core.Tasks;
@@ -22,16 +23,22 @@ public record EntryView(
     Guid Id, EntryKind Kind, TaskHit? Task, string? Note, LocalDateTime Start, LocalDateTime? End,
     Instant StartedAt, Instant? EndedAt, int Minutes, uint Version);
 
-/// <summary>Minutes worked and the norm for the same time.</summary>
-public record Progress(int Worked, int Target);
+/// <summary>
+/// Minutes worked and the norm for the same time. <paramref name="Recognized"/>: sick leave and paid leave, 7.5 hours a
+/// working day, which count towards the norm like work.
+/// </summary>
+public record Progress(int Worked, int Target, int Recognized);
 
 /// <summary>What runs now, and today, this week and this month so far. <paramref name="Now"/> lets the browser set its clock right.</summary>
 public record TimerState(EntryView? Running, EntryView? Break, LocalDate Today, Instant Now, Progress Day, Progress Week, Progress Month);
 
-public record DayTotal(LocalDate Date, int Worked, int Target);
+public record DayTotal(LocalDate Date, int Worked, int Target, int Recognized);
 
-/// <summary>Entries and day totals, and the absences (waiting or approved) in the same days.</summary>
-public record EntriesView(List<DayTotal> Days, List<EntryView> Entries, List<AbsenceView> Absences);
+/// <summary>
+/// Entries and day totals, and the absences (waiting or approved) in the same days. Every day up to
+/// <paramref name="ClosedThrough"/> is in a closed month and cannot change.
+/// </summary>
+public record EntriesView(List<DayTotal> Days, List<EntryView> Entries, List<AbsenceView> Absences, LocalDate? ClosedThrough);
 
 /// <summary>Without <paramref name="Start"/>, from now. Without a task, one is chosen while the timer runs.</summary>
 public record StartRequest(long? TaskId, string? Note, LocalDateTime? Start);
@@ -90,15 +97,17 @@ public static class TimeEndpoints
         if (Period.Between(first.Value, last.Value, PeriodUnits.Days).Days >= RangeMaxDays) return ApiProblem.Invalid("to", "rangeTooLong");
 
         var now = clock.GetCurrentInstant();
-        var entries = await OverlappingAsync(db, principal.UserId(), WorkCalendar.BoundsOf(first.Value, last.Value), cancel);
-        var days = WorkTime.MinutesByDay(entries, first.Value, last.Value, now)
-            .Select(day => new DayTotal(day.Key, day.Value, Target(day.Key))).ToList();
         var user = principal.UserId();
+        var entries = await OverlappingAsync(db, user, WorkCalendar.BoundsOf(first.Value, last.Value), cancel);
         var absences = await db.Absences.AsNoTracking()
             .Where(a => a.UserId == user && a.FirstDay <= last.Value && a.LastDay >= first.Value
                 && (a.Status == AbsenceStatus.Pending || a.Status == AbsenceStatus.Approved || a.Status == AbsenceStatus.CancelRequested))
             .OrderBy(a => a.FirstDay).ToListAsync(cancel);
-        return TypedResults.Ok(new EntriesView(days, await ToViewsAsync(db, entries, now, cancel), await AbsenceEndpoints.ToViewsAsync(db, absences, cancel)));
+        var days = WorkTime.MinutesByDay(entries, first.Value, last.Value, now)
+            .Select(day => new DayTotal(day.Key, day.Value, Target(day.Key), Recognized(absences, day.Key))).ToList();
+        return TypedResults.Ok(new EntriesView(
+            days, await ToViewsAsync(db, entries, now, cancel), await AbsenceEndpoints.ToViewsAsync(db, absences, cancel),
+            await SettlementBook.ClosedThroughAsync(db, user, cancel)));
     }
 
     /// <summary>The tasks the person worked on last, newest first, that can still be booked.</summary>
@@ -340,19 +349,40 @@ public static class TimeEndpoints
         var entries = await OverlappingAsync(db, user, WorkCalendar.BoundsOf(from, to), cancel);
         var current = entries.Where(e => e.IsRunning).ToList();
         var views = await ToViewsAsync(db, current, now, cancel);
+        var absences = await db.Absences.AsNoTracking()
+            .Where(a => a.UserId == user && a.FirstDay <= to && a.LastDay >= from
+                && (a.Status == AbsenceStatus.Approved || a.Status == AbsenceStatus.CancelRequested)
+                && (a.Kind == AbsenceKind.Sick || a.Kind == AbsenceKind.PaidLeave))
+            .ToListAsync(cancel);
+        int RecognizedFrom(LocalDate first, LocalDate last)
+        {
+            var minutes = 0;
+            for (var day = first; day <= last; day = day.PlusDays(1)) minutes += Recognized(absences, day);
+            return minutes;
+        }
 
         return new TimerState(
             views.SingleOrDefault(v => v.Kind == EntryKind.Work),
             views.SingleOrDefault(v => v.Kind == EntryKind.Break),
             today, now,
-            new Progress(WorkTime.Minutes(entries, WorkCalendar.BoundsOf(today), now), Target(today)),
+            new Progress(WorkTime.Minutes(entries, WorkCalendar.BoundsOf(today), now), Target(today), RecognizedFrom(today, today)),
             new Progress(
                 WorkTime.Minutes(entries, WorkCalendar.BoundsOf(week, week.PlusDays(6)), now),
-                WorkCalendar.CountWorkdays(week, week.PlusDays(6)) * WorkRules.DailyMinutes),
-            new Progress(WorkTime.Minutes(entries, WorkCalendar.BoundsOf(monthFirst, monthLast), now), WorkRules.MonthlyMinutes));
+                WorkCalendar.CountWorkdays(week, week.PlusDays(6)) * WorkRules.DailyMinutes,
+                RecognizedFrom(week, week.PlusDays(6))),
+            new Progress(
+                WorkTime.Minutes(entries, WorkCalendar.BoundsOf(monthFirst, monthLast), now), WorkRules.MonthlyMinutes,
+                RecognizedFrom(monthFirst, monthLast)));
     }
 
     private static int Target(LocalDate day) => WorkCalendar.IsWorkday(day) ? WorkRules.DailyMinutes : 0;
+
+    /// <summary>7.5 hours on a working day of approved sick leave or paid leave; nothing otherwise.</summary>
+    private static int Recognized(IEnumerable<Absence> absences, LocalDate day) =>
+        WorkCalendar.IsWorkday(day) && absences.Any(a => a.IsApproved && a.Kind is AbsenceKind.Sick or AbsenceKind.PaidLeave
+            && a.FirstDay <= day && a.LastDay >= day)
+            ? WorkRules.DailyMinutes
+            : 0;
 
     private static Task<List<TimeEntry>> OverlappingAsync(AppDbContext db, Guid user, Interval range, CancellationToken cancel) =>
         db.TimeEntries.AsNoTracking()
@@ -435,6 +465,10 @@ public static class TimeEndpoints
         catch (DbUpdateConcurrencyException)
         {
             return ApiProblem.Conflict("changedMeanwhile");
+        }
+        catch (DbUpdateException error) when (error.IsMonthClosed())
+        {
+            return ApiProblem.Conflict("monthClosed");
         }
         catch (DbUpdateException error) when (error.InnerException is PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation })
         {

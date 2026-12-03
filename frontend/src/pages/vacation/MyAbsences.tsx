@@ -7,8 +7,11 @@ import { useToast } from '../../shell/useToast'
 import { dateRange } from '../../time/time'
 import css from './VacationPage.module.css'
 
-/** Every absence of the person, newest first. Nothing is deleted: withdrawn and cancelled ones stay visible. */
-export function MyAbsences({ absences, isAdmin }: { absences: AbsenceView[]; isAdmin: boolean }) {
+/**
+ * Every absence of the person, newest first. Nothing is deleted: withdrawn and cancelled ones stay visible. An absence
+ * that begins in a closed month cannot change any more.
+ */
+export function MyAbsences({ absences, isAdmin, closedThrough }: { absences: AbsenceView[]; isAdmin: boolean; closedThrough: string | null }) {
   const { t } = useTranslation()
   return (
     <section className="card" aria-labelledby="my-absences-title">
@@ -27,7 +30,9 @@ export function MyAbsences({ absences, isAdmin }: { absences: AbsenceView[]; isA
               </tr>
             </thead>
             <tbody>
-              {absences.map((absence) => <Row key={absence.id} absence={absence} isAdmin={isAdmin} />)}
+              {absences.map((absence) => (
+                <Row key={absence.id} absence={absence} isAdmin={isAdmin} locked={closedThrough !== null && absence.firstDay <= closedThrough} />
+              ))}
             </tbody>
           </table>
         </div>
@@ -36,7 +41,7 @@ export function MyAbsences({ absences, isAdmin }: { absences: AbsenceView[]; isA
   )
 }
 
-function Row({ absence, isAdmin }: { absence: AbsenceView; isAdmin: boolean }) {
+function Row({ absence, isAdmin, locked }: { absence: AbsenceView; isAdmin: boolean; locked: boolean }) {
   const { t } = useTranslation()
   const toast = useToast()
   const daysText = useDays()
@@ -45,7 +50,8 @@ function Row({ absence, isAdmin }: { absence: AbsenceView; isAdmin: boolean }) {
   const { status } = absence
 
   // A waiting request is withdrawn at once; cancelling an approved one goes to an admin (an admin's own: at once).
-  const action = status === 'pending' ? t('vacation.mine.withdraw')
+  const action = locked ? null
+    : status === 'pending' ? t('vacation.mine.withdraw')
     : status === 'approved' ? (isAdmin ? t('vacation.mine.cancel') : t('vacation.mine.askCancel'))
     : null
   const done = status === 'pending' ? t('vacation.mine.withdrawn') : isAdmin ? t('vacation.mine.cancelled') : t('vacation.mine.cancelAsked')
@@ -66,6 +72,7 @@ function Row({ absence, isAdmin }: { absence: AbsenceView; isAdmin: boolean }) {
       </td>
       <td className={css.note}>{absence.note ?? '—'}</td>
       <td className={css.actions}>
+        {locked && (status === 'approved' || status === 'pending' || status === 'cancelRequested') && <small className={css.locked}>{t('vacation.mine.locked')}</small>}
         {action && !confirming && <button type="button" className="btn sm ghost" onClick={() => setConfirming(true)}>{action}</button>}
         {action && confirming && (
           <>

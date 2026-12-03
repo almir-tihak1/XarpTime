@@ -8,7 +8,9 @@ import { LoginPage } from './pages/LoginPage'
 import { MessagePage } from './pages/MessagePage'
 import { pages, type Page } from './shell/navigation'
 import { Shell } from './shell/Shell'
+import { ExtraPage } from './pages/extra/ExtraPage'
 import { HoursPage } from './pages/hours/HoursPage'
+import { MonthsPage } from './pages/months/MonthsPage'
 import { RequestsPage } from './pages/requests/RequestsPage'
 import { TasksPage } from './pages/tasks/TasksPage'
 import { VacationPage } from './pages/vacation/VacationPage'
@@ -49,7 +51,9 @@ function PageFor({ page }: { page: Page }) {
   switch (page.id) {
     case 'hours': return <HoursPage />
     case 'vacation': return <VacationPage />
+    case 'extra': return <ExtraPage />
     case 'requests': return <RequestsPage />
+    case 'months': return <MonthsPage />
     case 'tasks': return <TasksPage />
     default: return <ComingSoonPage page={page} />
   }

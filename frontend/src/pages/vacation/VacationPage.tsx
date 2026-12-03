@@ -43,16 +43,18 @@ export function VacationPage() {
       <Balance balance={mine.data.balance} />
       <div className={css.grid}>
         <TeamCalendar today={today} picking={{ onPick: pick, from: range.from, to: range.to }} />
-        <AbsenceForm balance={mine.data.balance} isAdmin={isAdmin} range={range} onRange={setRange} />
+        <AbsenceForm balance={mine.data.balance} isAdmin={isAdmin} closedThrough={mine.data.closedThrough} range={range} onRange={setRange} />
       </div>
-      <MyAbsences absences={mine.data.absences} isAdmin={isAdmin} />
+      <MyAbsences absences={mine.data.absences} isAdmin={isAdmin} closedThrough={mine.data.closedThrough} />
     </>
   )
 }
 
 function Balance({ balance }: { balance: DaysBalance }) {
   const { t } = useTranslation()
-  const { year, left, carriedOver, allowance, taken, planned, requested } = balance
+  const { year, left, carriedOver, allowance, planned, requested, unrecorded } = balance
+  // Workdays without any entry in closed months took vacation days too.
+  const taken = balance.taken + unrecorded
   const total = Math.max(carriedOver + allowance, taken + planned + requested, 1)
   const share = (days: number) => `${Math.max(0, (days / total) * 100)}%`
   return (
@@ -76,7 +78,7 @@ function Balance({ balance }: { balance: DaysBalance }) {
         <div>
           <span className="lbl">{t('vacation.taken', { year })}</span>
           <b>{formatDays(taken)}</b>
-          <small>{t('vacation.takenNote')}</small>
+          <small>{unrecorded > 0 ? t('vacation.takenUnrecorded', { n: formatDays(unrecorded) }) : t('vacation.takenNote')}</small>
         </div>
         <div>
           <span className="lbl">{t('vacation.planned')}</span>

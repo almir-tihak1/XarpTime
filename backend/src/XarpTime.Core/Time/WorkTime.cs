@@ -27,11 +27,30 @@ public static class WorkTime
         return (int)total.TotalMinutes;
     }
 
-    /// <summary>Working minutes on each day from <paramref name="from"/> to <paramref name="to"/>, both included.</summary>
+    /// <summary>
+    /// Working minutes on each day from <paramref name="from"/> to <paramref name="to"/>, both included. Each entry is
+    /// cut at midnight, so the same as <see cref="Minutes"/> for each day, but in one pass over the entries.
+    /// </summary>
     public static Dictionary<LocalDate, int> MinutesByDay(IReadOnlyCollection<TimeEntry> entries, LocalDate from, LocalDate to, Instant now)
     {
+        var range = WorkCalendar.BoundsOf(from, to);
+        var totals = new Dictionary<LocalDate, Duration>();
+        foreach (var entry in entries)
+        {
+            if (entry.Kind != EntryKind.Work) continue;
+            var start = Max(entry.StartedAt, range.Start);
+            var end = Min(entry.EndedAt ?? Max(now, entry.StartedAt), range.End);
+            while (start < end)
+            {
+                var day = WorkCalendar.DayOf(start);
+                var piece = Min(end, WorkCalendar.BoundsOf(day).End);
+                totals[day] = totals.GetValueOrDefault(day) + (piece - start);
+                start = piece;
+            }
+        }
+
         var days = new Dictionary<LocalDate, int>();
-        for (var day = from; day <= to; day = day.PlusDays(1)) days[day] = Minutes(entries, WorkCalendar.BoundsOf(day), now);
+        for (var day = from; day <= to; day = day.PlusDays(1)) days[day] = (int)totals.GetValueOrDefault(day).TotalMinutes;
         return days;
     }
 

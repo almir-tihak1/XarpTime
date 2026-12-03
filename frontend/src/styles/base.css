@@ -42,6 +42,7 @@ button { cursor: pointer; }
 .pill.req { background: var(--warn-soft); color: var(--warn); }
 .pill.no { background: var(--danger-soft); color: var(--danger); }
 .pill.ex { background: var(--sunken); color: var(--muted); }
+.pill.go { background: transparent; color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand-2); }
 
 /* Read by screen readers, not shown. */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

@@ -38,7 +38,9 @@ export function Week({ now, running, pick }: { now: number; running: boolean; pi
 
   const days = (view.data?.days ?? []).filter((d) => !isWeekend(d.date) || d.worked > 0 || d.date === today || d.date === day)
   const worked = days.reduce((sum, d) => sum + d.worked, 0)
+  const recognized = days.reduce((sum, d) => sum + d.recognized, 0)
   const target = days.reduce((sum, d) => sum + d.target, 0)
+  const closedThrough = view.data?.closedThrough ?? null
   const thisWeek = monday === weekStart(today)
 
   function showWeek(next: string, chosen?: string) {
@@ -51,7 +53,11 @@ export function Week({ now, running, pick }: { now: number; running: boolean; pi
       <div className={css.head}>
         <div>
           <h2 id="week-title">{t('hours.week.title', { n: isoWeek(monday), from: shortDate(monday), to: shortDate(addDays(monday, 4)) })}</h2>
-          <p className="sub">{t('hours.week.sub', { worked: hm(worked), target: hm(target) })}</p>
+          <p className="sub">
+            {recognized
+              ? t('hours.week.subRecognized', { worked: hm(worked + recognized), target: hm(target), recognized: hm(recognized) })
+              : t('hours.week.sub', { worked: hm(worked), target: hm(target) })}
+          </p>
         </div>
         <span className="spacer" />
         <div className={css.weekNav}>
@@ -62,7 +68,9 @@ export function Week({ now, running, pick }: { now: number; running: boolean; pi
       </div>
       <div className={css.days} style={{ gridTemplateColumns: `repeat(${Math.max(days.length, 5)}, minmax(0, 1fr))` }}>
         {days.map((d) => {
-          const full = d.target > 0 && d.worked >= d.target
+          // Sick and paid leave fill the day as worked time does.
+          const counted = d.worked + d.recognized
+          const full = d.target > 0 && counted >= d.target
           const absence = isWeekend(d.date) ? undefined : view.data?.absences.find((a) => a.firstDay <= d.date && a.lastDay >= d.date)
           return (
             <button
@@ -71,7 +79,7 @@ export function Week({ now, running, pick }: { now: number; running: boolean; pi
             >
               <span className={css.weekday}>{shortWeekday(d.date)}{d.date === today && <span className={css.todayWord}> · {t('hours.today')}</span>}</span>
               <b>{d.worked ? hm(d.worked) : '—'}</b>
-              <span className={css.bar}><i style={{ width: `${d.target ? Math.min(100, (d.worked / d.target) * 100) : d.worked ? 100 : 0}%`, background: full ? 'var(--brand)' : undefined }} /></span>
+              <span className={css.bar}><i style={{ width: `${d.target ? Math.min(100, (counted / d.target) * 100) : counted ? 100 : 0}%`, background: full ? 'var(--brand)' : undefined }} /></span>
               {absence ? (
                 <span className={`pill ${statusPill(absence.status)} ${css.absence}`} title={t(`absence.status.${absence.status}`)}>
                   {t(`absence.kind.${absence.kind}`)}{absence.halfDay && ` ${t('absence.half')}`}
@@ -82,7 +90,7 @@ export function Week({ now, running, pick }: { now: number; running: boolean; pi
         })}
       </div>
       <DayList
-        key={day} day={day} today={today} now={now} pick={pick}
+        key={day} day={day} today={today} now={now} pick={pick} locked={closedThrough !== null && day <= closedThrough}
         entries={view.data?.entries ?? []} worked={view.data?.days.find((d) => d.date === day)?.worked ?? 0}
         onShowDay={(date) => showWeek(weekStart(date), date)}
       />
@@ -92,10 +100,12 @@ export function Week({ now, running, pick }: { now: number; running: boolean; pi
 
 type Item = { entry: EntryView; from: string; to: string }
 
-function DayList({ day, today, now, entries, worked, pick, onShowDay }: {
+function DayList({ day, today, now, locked, entries, worked, pick, onShowDay }: {
   day: string
   today: string
   now: number
+  /** In a closed month: nothing can be added, changed or deleted. */
+  locked: boolean
   entries: EntryView[]
   worked: number
   pick: Pick
@@ -145,15 +155,16 @@ function DayList({ day, today, now, entries, worked, pick, onShowDay }: {
         <button type="button" className="btn sm" onClick={flipOrder} title={t('hours.day.orderHint')}>
           {order === 'asc' ? `↓ ${t('hours.day.oldestFirst')}` : `↑ ${t('hours.day.newestFirst')}`}
         </button>
-        {!future && (
+        {!future && !locked && (
           <button type="button" className="btn sm" aria-expanded={adding} onClick={() => setAdding(!adding)}>
             {adding ? t('hours.cancel') : `+ ${t('hours.day.add')}`}
           </button>
         )}
       </div>
-      {adding && !future && <AddForm day={day} today={today} pick={pick} onShowDay={onShowDay} />}
+      {locked && <p className={css.locked}>{t('hours.day.locked')}</p>}
+      {adding && !future && !locked && <AddForm day={day} today={today} pick={pick} onShowDay={onShowDay} />}
       <div className={css.list}>
-        {rows.length === 0 && (
+        {rows.length === 0 && !locked && (
           <p className="empty">{day === today ? t('hours.day.emptyToday') : future ? t('hours.day.future') : t('hours.day.empty')}</p>
         )}
         {rows.map((row) => {
@@ -163,7 +174,7 @@ function DayList({ day, today, now, entries, worked, pick, onShowDay }: {
           if (deleting === entry.id) return <DeleteRow key={entry.id} entry={entry} onDone={() => setDeleting(null)} />
           return (
             <EntryRow
-              key={entry.id} item={row.item} day={day}
+              key={entry.id} item={row.item} day={day} locked={locked}
               onEdit={() => { setEditing(entry.id); setDeleting(null) }}
               onDelete={() => { setDeleting(entry.id); setEditing(null) }}
             />
@@ -174,7 +185,7 @@ function DayList({ day, today, now, entries, worked, pick, onShowDay }: {
   )
 }
 
-function EntryRow({ item, day, onEdit, onDelete }: { item: Item; day: string; onEdit: () => void; onDelete: () => void }) {
+function EntryRow({ item, day, locked, onEdit, onDelete }: { item: Item; day: string; locked: boolean; onEdit: () => void; onDelete: () => void }) {
   const { t } = useTranslation()
   const { entry } = item
   const isBreak = entry.kind === 'break'
@@ -190,7 +201,7 @@ function EntryRow({ item, day, onEdit, onDelete }: { item: Item; day: string; on
         <span>{isBreak ? t('hours.breakNote') : [entry.task?.path, entry.note].filter(Boolean).join(' · ')}</span>
       </div>
       <span className={css.duration}>{hm(minutes)}</span>
-      <span className={css.rowActions}>
+      <span className={css.rowActions} hidden={locked}>
         <button type="button" className="btn sm ghost" onClick={onEdit} aria-label={isBreak ? t('hours.editBreak') : t('hours.editEntry')} title={isBreak ? t('hours.editBreak') : t('hours.editEntry')}>✎</button>
         <button type="button" className="btn sm ghost" onClick={onDelete} aria-label={isBreak ? t('hours.deleteBreak') : t('hours.deleteEntry')} title={isBreak ? t('hours.deleteBreak') : t('hours.deleteEntry')}>✕</button>
       </span>

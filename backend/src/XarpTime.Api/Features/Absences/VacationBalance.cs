@@ -10,11 +10,13 @@ namespace XarpTime.Api.Features.Absences;
 /// <summary>
 /// A person's vacation days this year. <paramref name="Left"/> is what stays once every approved vacation is taken,
 /// and may be below zero. <paramref name="Taken"/> and <paramref name="Planned"/> are approved vacation days before
-/// today (this year) and from today on; <paramref name="Requested"/> waits for an admin.
+/// today (this year) and from today on; <paramref name="Requested"/> waits for an admin. <paramref name="Unrecorded"/>
+/// are the days off without any entry that closed months of this year took.
 /// </summary>
-public record DaysBalance(int Year, decimal Left, decimal CarriedOver, decimal Allowance, decimal Taken, decimal Planned, decimal Requested);
+public record DaysBalance(
+    int Year, decimal Left, decimal CarriedOver, decimal Allowance, decimal Taken, decimal Planned, decimal Requested, decimal Unrecorded);
 
-/// <summary>The vacation days account: the yearly days, approved vacations and (later) closed months.</summary>
+/// <summary>The vacation days account: the yearly days, approved vacations and closed months.</summary>
 public static class VacationBalance
 {
     /// <summary>
@@ -67,7 +69,8 @@ public static class VacationBalance
             Allowance: lines.Where(l => l.Kind == BalanceKind.Yearly && l.Date.Year == today.Year).Sum(l => l.Amount),
             Taken: approved.Sum(a => a.DaysIn(yearStart, today.PlusDays(-1))),
             Planned: approved.Sum(a => a.DaysIn(today, a.LastDay)),
-            Requested: vacations.Where(a => a.Status == AbsenceStatus.Pending).Sum(a => a.Days));
+            Requested: vacations.Where(a => a.Status == AbsenceStatus.Pending).Sum(a => a.Days),
+            Unrecorded: -lines.Where(l => l.Kind == BalanceKind.Month && l.Date.Year == today.Year).Sum(l => l.Amount));
     }
 
     /// <summary>Days left for each person, as in <see cref="DaysBalance.Left"/>.</summary>

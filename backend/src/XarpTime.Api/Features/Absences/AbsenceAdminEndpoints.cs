@@ -5,13 +5,17 @@ using NodaTime;
 using XarpTime.Api.Audit;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
+using XarpTime.Api.Features.Settlement;
 using XarpTime.Core.Absences;
 using XarpTime.Core.Time;
 
 namespace XarpTime.Api.Features.Absences;
 
-/// <summary>An absence in the admin's list, with the person's vacation days left before it is decided.</summary>
-public record AdminAbsence(Guid PersonId, string PersonName, decimal DaysLeft, AbsenceView Absence);
+/// <summary>
+/// An absence in the admin's list, with the person's vacation days left before it is decided. <paramref name="Locked"/>:
+/// it lies (partly) in a month closed for the person, so it cannot change until the month is reopened.
+/// </summary>
+public record AdminAbsence(Guid PersonId, string PersonName, decimal DaysLeft, bool Locked, AbsenceView Absence);
 
 /// <summary>What waits for a decision, oldest first, and what was decided lately, newest first.</summary>
 public record AdminAbsences(List<AdminAbsence> Open, List<AdminAbsence> Decided);
@@ -44,11 +48,14 @@ public static class AbsenceAdminEndpoints
         var ids = open.Concat(decided).Select(a => a.UserId).Distinct().ToList();
         var people = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, cancel);
         var left = await VacationBalance.LeftAsync(db, people.Values, WorkCalendar.DayOf(now).Year, now, cancel);
+        var closedThrough = await SettlementBook.ClosedThroughAsync(db, ids, cancel);
 
         async Task<List<AdminAbsence>> Rows(List<Absence> absences) =>
             (await AbsenceEndpoints.ToViewsAsync(db, absences, cancel))
             .Select(view => (view, user: people[absences.First(a => a.Id == view.Id).UserId]))
-            .Select(row => new AdminAbsence(row.user.Id, row.user.DisplayName, left[row.user.Id], row.view)).ToList();
+            .Select(row => new AdminAbsence(
+                row.user.Id, row.user.DisplayName, left[row.user.Id],
+                closedThrough.TryGetValue(row.user.Id, out var closed) && row.view.FirstDay <= closed, row.view)).ToList();
         return TypedResults.Ok(new AdminAbsences(await Rows(open), await Rows(decided)));
     }
 

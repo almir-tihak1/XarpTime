@@ -1,0 +1,5 @@
+.none { color: var(--faint); }
+.dates { max-width: 260px; }
+.dates summary { cursor: pointer; color: var(--warn); font-weight: 600; white-space: nowrap; }
+.dates summary small { color: var(--muted); font-weight: 400; }
+.dates > span { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.5; }

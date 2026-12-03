@@ -80,6 +80,7 @@
 .cup { width: 18px; height: 18px; color: var(--warn); display: grid; place-items: center; }
 .cup svg { width: 16px; height: 16px; }
 .gap { font-size: 11px; color: var(--faint); padding: 2px 4px 2px 126px; }
+.locked { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; padding: 8px 12px; border-radius: var(--r); background: var(--sunken); color: var(--muted); font-size: 13px; }
 
 .confirm { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px; margin: 4px 0; background: var(--danger-soft); border-radius: var(--r); }
 .confirm p { margin: 0; flex: 1; min-width: 200px; font-size: 13px; }
