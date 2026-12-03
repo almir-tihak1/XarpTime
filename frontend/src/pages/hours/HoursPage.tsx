@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
 import { api, type Progress, type TaskHit, type TimerState } from '../../api/client'
 import { useToast } from '../../shell/useToast'
 import { TaskPicker } from '../../tasks/TaskPicker'
@@ -25,6 +26,10 @@ export function HoursPage() {
   const pick: Pick = (request) => setPicking(request)
   const running = state.data?.running ?? null
   const pause = state.data?.break ?? null
+  // ?day=2026-12-01 opens that day, as the Validations page does to fix a problem.
+  const [params] = useSearchParams()
+  const asked = params.get('day') ?? ''
+  const askedDay = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : undefined
 
   // Ctrl+K (or Cmd+K) opens the task picker, as the task field does.
   useEffect(() => {
@@ -65,7 +70,7 @@ export function HoursPage() {
         <Tile label={t('hours.thisWeek')} progress={state.data.week} extra={liveMinutes(state.data, now)} />
         <Tile label={monthName(state.data.today)} progress={state.data.month} extra={liveMinutes(state.data, now)} />
       </div>
-      <Week now={now} running={!!running} pick={pick} />
+      <Week key={askedDay ?? 'today'} now={now} running={!!running} pick={pick} start={askedDay} />
       {picking && (
         <TaskPicker title={picking.title} start={picking.start} onPick={picking.done} onClose={() => setPicking(null)} />
       )}

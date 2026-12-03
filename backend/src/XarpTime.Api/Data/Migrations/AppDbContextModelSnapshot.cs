@@ -292,6 +292,34 @@ namespace XarpTime.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("XarpTime.Core.Checks.IgnoredCheck", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("key");
+
+                    b.Property<Instant>("IgnoredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ignored_at");
+
+                    b.Property<Guid>("IgnoredBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ignored_by");
+
+                    b.HasKey("UserId", "Key")
+                        .HasName("pk_ignored_checks");
+
+                    b.HasIndex("IgnoredBy")
+                        .HasDatabaseName("ix_ignored_checks_ignored_by");
+
+                    b.ToTable("ignored_checks", (string)null);
+                });
+
             modelBuilder.Entity("XarpTime.Core.Settlement.MonthClosing", b =>
                 {
                     b.Property<Guid>("Id")
@@ -770,6 +798,23 @@ namespace XarpTime.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_balance_entries_users_user_id");
+                });
+
+            modelBuilder.Entity("XarpTime.Core.Checks.IgnoredCheck", b =>
+                {
+                    b.HasOne("XarpTime.Core.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("IgnoredBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ignored_checks_users_ignored_by");
+
+                    b.HasOne("XarpTime.Core.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ignored_checks_users_user_id");
                 });
 
             modelBuilder.Entity("XarpTime.Core.Settlement.MonthClosing", b =>

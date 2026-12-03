@@ -44,5 +44,11 @@ button { cursor: pointer; }
 .pill.ex { background: var(--sunken); color: var(--muted); }
 .pill.go { background: transparent; color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand-2); }
 
+/* A choice of one, like Day / Week / Month: the chosen button has aria-pressed. */
+.seg { display: inline-flex; flex-wrap: wrap; background: var(--sunken); border-radius: 9px; padding: 3px; max-width: 100%; }
+.seg button { border: 0; background: transparent; padding: 6px 14px; border-radius: 7px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.seg button:hover { color: var(--brand); }
+.seg button[aria-pressed="true"] { background: var(--bg); color: var(--brand); box-shadow: 0 1px 2px rgba(23, 34, 15, .1); }
+
 /* Read by screen readers, not shown. */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

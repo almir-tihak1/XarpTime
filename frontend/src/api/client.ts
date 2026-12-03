@@ -44,6 +44,22 @@ export type MonthPerson = Schemas['MonthPerson']
 export type MonthOverview = Schemas['MonthOverview']
 export type Reopening = Schemas['Reopening']
 export type CloseResult = Schemas['CloseResult']
+export type UserListItem = Schemas['UserListItem']
+export type CheckKind = Schemas['CheckKind']
+export type CheckSeverity = Schemas['CheckSeverity']
+export type CheckView = Schemas['CheckView']
+export type CheckPerson = Schemas['CheckPerson']
+export type CheckList = Schemas['CheckList']
+export type ReportView = Schemas['ReportView']
+export type ReportPerson = Schemas['ReportPerson']
+export type ReportTask = Schemas['ReportTask']
+export type ReportEntry = Schemas['ReportEntry']
+export type ReportEntries = Schemas['ReportEntries']
+/**
+ * What a report shows. Without a person: your own time. Admins can also ask for anyone's, or "all" for everyone's.
+ * Dates like 2026-12-03, both included; without them the report runs from the first entry to today.
+ */
+export interface ReportFilter { from?: string; to?: string; person?: string; task?: number | null; note?: string }
 /** What an admin does with a request: approve or reject it, cancel an approved absence, or refuse a cancellation. */
 export type AbsenceDecisionKind = 'approve' | 'reject' | 'cancel' | 'keep'
 
@@ -147,4 +163,24 @@ export const api = {
   closeMonth: (month: string, people: string[]) => request<CloseResult>('POST', `/admin/months/${month.slice(0, 7)}/close`, { people }),
   reopenMonth: (month: string, personId: string, version: number, reason: string) =>
     request<MonthOverview>('POST', `/admin/months/${month.slice(0, 7)}/reopen`, { personId, version, reason }),
+
+  users: () => request<UserListItem[]>('GET', '/admin/users'),
+
+  myChecks: () => request<CheckList>('GET', '/checks'),
+  /** Everyone who works here now, or one person. */
+  teamChecks: (person?: string | null) => request<CheckList>('GET', `/admin/checks${query({ person })}`),
+  ignoreMine: (key: string, ignore: boolean) => request<void>('POST', '/checks/ignore', { key, ignore }),
+  ignoreAny: (personId: string, key: string, ignore: boolean) =>
+    request<void>('POST', '/admin/checks/ignore', { personId, key, ignore }),
+
+  report: (filter: ReportFilter) => request<ReportView>('GET', `${reportPath(filter)}${reportQuery(filter)}`),
+  reportEntries: (filter: ReportFilter, page: number) =>
+    request<ReportEntries>('GET', `${reportPath(filter)}/entries${reportQuery(filter, page)}`),
 }
+
+/** Your own time comes from /reports; anyone else's, or everyone's, from the admin reports. */
+const reportPath = (filter: ReportFilter) => (filter.person ? '/admin/reports' : '/reports')
+
+const reportQuery = (filter: ReportFilter, page?: number) => query({
+  from: filter.from, to: filter.to, person: filter.person === 'all' ? null : filter.person, task: filter.task, note: filter.note, page,
+})

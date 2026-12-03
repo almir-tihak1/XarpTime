@@ -17,11 +17,13 @@ type Row =
 /**
  * Finds a task to record time on: type a number path (100-12345) or words, or open the tree level by level.
  * Recent tasks come first. An Acme order number that is not in the list can be used anyway.
+ * As a report filter (<c>forFilter</c>) any task can be chosen, and a task with tasks under it stands for all of them.
  */
-export function TaskPicker({ title, start = '', onPick, onClose }: {
+export function TaskPicker({ title, start = '', forFilter = false, onPick, onClose }: {
   title: string
   /** Text to start with, such as the number of the task being changed. */
   start?: string
+  forFilter?: boolean
   onPick: (task: TaskHit) => void
   onClose: () => void
 }) {
@@ -49,14 +51,15 @@ export function TaskPicker({ title, start = '', onPick, onClose }: {
 
   const node = at === null ? null : level.data?.node ?? null
   const crumbs = at === null ? [] : level.data?.crumbs ?? []
+  const withSelf = node !== null && (forFilter || node.isBookable)
   const rows: Row[] = []
   if (q) {
     const found = search.data
-    if (found?.freeNumber) rows.push({ kind: 'group', label: t('picker.orderNumber') }, { kind: 'free', number: found.freeNumber })
+    if (found?.freeNumber && !forFilter) rows.push({ kind: 'group', label: t('picker.orderNumber') }, { kind: 'free', number: found.freeNumber })
     if (found && found.items.length > 0) {
       rows.push({ kind: 'group', label: node ? t('picker.matchingIn', { name: node.name }) : t('picker.matching') })
       for (const task of found.items) rows.push({ kind: 'task', task, found: true })
-    } else if (found && !found.freeNumber) {
+    } else if (found && (forFilter || !found.freeNumber)) {
       rows.push({ kind: 'group', label: t('picker.nothing') })
     }
     if (found && found.more > 0) {
@@ -67,14 +70,14 @@ export function TaskPicker({ title, start = '', onPick, onClose }: {
       rows.push({ kind: 'group', label: t('picker.recent') })
       for (const task of recent.data) rows.push({ kind: 'task', task, found: true })
     }
-    if (node?.isBookable) rows.push({ kind: 'self', task: node })
+    if (withSelf) rows.push({ kind: 'self', task: node })
     const items = level.data?.items ?? []
     if (items.length > 0) {
       const total = items.length + (level.data?.more ?? 0)
       rows.push({ kind: 'group', label: level.data?.isOrderList ? t('picker.orders', { n: formatCount(total) }) : t('picker.tasks') })
       for (const task of items) rows.push({ kind: 'task', task, found: false })
       if (level.data?.more) rows.push({ kind: 'group', label: t('picker.moreOrders', { n: formatCount(level.data.more) }) })
-    } else if (level.data && !node?.isBookable) {
+    } else if (level.data && !withSelf) {
       rows.push({ kind: 'group', label: t('picker.empty') })
     }
   }
@@ -110,9 +113,10 @@ export function TaskPicker({ title, start = '', onPick, onClose }: {
       }
     }
     const { task, found } = row
-    // In search results a task that can be booked is chosen; elsewhere a task with tasks under it is opened.
-    if (task.hasChildren && (openOnly || !found || !task.isBookable)) return go(task.id)
-    if (task.isBookable && !openOnly) pick(task)
+    const pickable = forFilter || task.isBookable
+    // In search results a task that can be chosen is chosen; elsewhere a task with tasks under it is opened.
+    if (task.hasChildren && (openOnly || !found || !pickable)) return go(task.id)
+    if (pickable && !openOnly) pick(task)
   }
 
   function keyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -192,13 +196,14 @@ export function TaskPicker({ title, start = '', onPick, onClose }: {
             return (
               <li key="self" {...common}>
                 <i className={css.dot} style={{ background: taskColor(row.task.id) }} />
-                <span className={css.name}>{t('picker.self', { name: row.task.name })}</span>
+                <span className={css.name}>{t(forFilter ? 'picker.everything' : 'picker.self', { name: row.task.name })}</span>
                 <span className={css.number}>{row.task.number}</span>
               </li>
             )
           }
           const { task, found } = row
-          const dimmed = !task.isBookable && !task.hasChildren
+          const pickable = forFilter || task.isBookable
+          const dimmed = !pickable && !task.hasChildren
           return (
             <li key={task.id} {...common} className={dimmed ? css.dimmed : undefined} aria-disabled={dimmed || undefined}>
               <i className={css.dot} style={{ background: task.path ? taskColor(task.id) : 'var(--brand)' }} />
@@ -207,7 +212,7 @@ export function TaskPicker({ title, start = '', onPick, onClose }: {
                 {found && task.path && <span className={css.path}>{task.path}</span>}
               </span>
               <span className={css.number}>{found ? taskNumber(task) : task.number}</span>
-              {task.hasChildren && (found && task.isBookable ? (
+              {task.hasChildren && (found && pickable ? (
                 <button
                   type="button" className={css.open} aria-label={t('tasks.openNamed', { name: task.name })}
                   onClick={(event) => { event.stopPropagation(); go(task.id) }}

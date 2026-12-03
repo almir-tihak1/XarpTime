@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using XarpTime.Core.Absences;
 using XarpTime.Core.Audit;
 using XarpTime.Core.Balances;
+using XarpTime.Core.Checks;
 using XarpTime.Core.Settlement;
 using XarpTime.Core.Tasks;
 using XarpTime.Core.Time;
@@ -23,6 +24,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<BalanceEntry> BalanceEntries => Set<BalanceEntry>();
 
     public DbSet<MonthClosing> MonthClosings => Set<MonthClosing>();
+
+    public DbSet<IgnoredCheck> IgnoredChecks => Set<IgnoredCheck>();
 
     public DbSet<AuditEntry> AuditLog => Set<AuditEntry>();
 
@@ -177,6 +180,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             closing.HasIndex(c => new { c.UserId, c.Month }).IsUnique().HasFilter("reopened_at is null").HasDatabaseName("ux_month_closings_active");
             closing.HasIndex(c => c.Month);
             // Closed months refuse changes to time and absences: triggers in the migration.
+        });
+
+        model.Entity<IgnoredCheck>(check =>
+        {
+            check.ToTable("ignored_checks");
+            check.HasKey(c => new { c.UserId, c.Key });
+            check.Property(c => c.Key).HasMaxLength(IgnoredCheck.KeyMax);
+            check.HasOne<User>().WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Restrict);
+            check.HasOne<User>().WithMany().HasForeignKey(c => c.IgnoredBy).OnDelete(DeleteBehavior.Restrict);
         });
 
         model.Entity<AuditEntry>(entry =>

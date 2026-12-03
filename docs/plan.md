@@ -159,8 +159,8 @@ Procjena je gruba, za jednu osobu puno radno vrijeme.
 | 2 | **Radno vrijeme:** tajmer, pauze, unosi, sedmica | isti dan rada na dva uređaja daje isto stanje | 2,5 | gotovo |
 | 3 | **Odsustva:** zahtjevi, odobravanje, kalendar, stanje dana | prolazi cijeli tok zahtjeva | 1,5 | gotovo |
 | 4 | **Obračun:** račun sati, zaključavanje, dani bez unosa | svi kontrolni primjeri prolaze | 1,5 | gotovo |
-| 5 | **Validacije i izvještaji** (bez PDF-a) | brojevi se slažu s unosima | 1,5 | sljedeća |
-| 6 | **Admin:** korisnici, početna stanja, postavke, historija | admin sve radi bez diranja baze | 1 | |
+| 5 | **Validacije i izvještaji** (bez PDF-a) | brojevi se slažu s unosima | 1,5 | gotovo |
+| 6 | **Admin:** korisnici, početna stanja, postavke, historija | admin sve radi bez diranja baze | 1 | sljedeća |
 | 7 | **Azure:** Microsoft prijava, objava, backup, sigurnosna provjera | vraćanje iz backupa isprobano | 1 | |
 | | **Ukupno** | | **11** | |
 | 8 | **Probni mjesec** paralelno s Timrom, pa gašenje Timra | jedan mjesec zaključen i brojevi provjereni | + 1 mjesec | |
@@ -170,6 +170,8 @@ Procjena je gruba, za jednu osobu puno radno vrijeme.
 **Faza 3, odstupanja od plana:** kalendar tima pokazuje jedan po jedan mjesec. Godišnji pregled i lista „ko je odsutan” iz prototipa nisu napravljeni. Admin još ne unosi odsustvo za drugu osobu i nema broja zahtjeva na čekanju u meniju: to dolazi u fazi 6. Sedmica u radnom vremenu pokazuje odsustvo na danu, ali normu još ne umanjuje: to je obračun u fazi 4. Broj dana godišnje je po osobi (početno 25), a mijenja ga admin u fazi 6.
 
 **Faza 4, odstupanja od plana:** norma (150 h) i dan (7,5 h) su zasad konstante u kodu, a tabela `settings` dolazi u fazi 6. Zaključan mjesec čuva svoje brojke (norma, odrađeno, priznato, odsustva, dani bez unosa), pa kasnija promjena pravila ne mijenja stare mjesece. Zaključavanje je nova stavka adminskog menija (Pregled → Zaključavanje), a API je pod `/api/extra`, `/api/admin/extra` i `/api/admin/months`. Baza sama brani zaključan mjesec: okidači odbijaju svaku izmjenu sati i odsustava u njemu. Mjesec se ne zaključava dok traje, dok radi tajmer ili dok zahtjev u njemu čeka odluku. Radno vrijeme sada broji priznate sate (bolovanje i plaćeno odsustvo) u danu, sedmici i mjesecu. Unos početnih stanja i ispravke računa kroz aplikaciju dolaze u fazi 6; do tada razvojni korisnici imaju početno stanje 0 h na 1.11.2026.
+
+**Faza 5, odstupanja od plana:** provjere se računaju iz unosa pri svakom otvaranju, pa ispravljen problem odmah nestaje. Provjerava se samo ono što se još može promijeniti: od prvog dana poslije zaključanog mjeseca (najviše godinu unazad) do danas. Od osam provjera iz prototipa preklapanje i vrijeme u budućnosti se ne provjeravaju, jer ih baza i API uopšte ne primaju; nova je provjera rada na dan odobrenog odsustva. Zanemaren problem važi za osobu, pa ga vide i ona i admin, s imenom ko ga je zanemario; zanemarivanje i vraćanje su u historiji izmjena. Norma u izvještaju za cijeli mjesec je ona iz zaključavanja (150 h ili srazmjerni dio), a za ostale dane 7,5 h po radnom danu, pa je razlika za mjesec tačno rezultat mjeseca. Izvještaj pamti period i filtere u adresi stranice, pa se može otvoriti iz linka (provjere tako otvaraju dan druge osobe). Broj problema u meniju i PDF za Acme nisu napravljeni: PDF ostaje u tački 9, a broj u meniju dolazi s ostalim brojevima u fazi 6.
 
 Do faze 7 se radi s razvojnom prijavom, koja postoji samo u razvoju. Azure detalji zato mogu čekati.
 

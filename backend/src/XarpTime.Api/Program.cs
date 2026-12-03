@@ -11,6 +11,8 @@ using XarpTime.Api.Data;
 using XarpTime.Api.Features.Absences;
 using XarpTime.Api.Features.Account;
 using XarpTime.Api.Features.Admin;
+using XarpTime.Api.Features.Checks;
+using XarpTime.Api.Features.Reports;
 using XarpTime.Api.Features.Settlement;
 using XarpTime.Api.Features.Tasks;
 using XarpTime.Api.Features.Time;
@@ -64,6 +66,8 @@ app.MapAbsences();
 app.MapAbsenceAdmin();
 app.MapExtra();
 app.MapMonths();
+app.MapChecks();
+app.MapReports();
 if (app.Environment.IsDevelopment()) app.MapOpenApi().AllowAnonymous();
 
 // Unknown API addresses are 404. Everything else is a page of the React app.

@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { statusPill } from '../../absences/absences'
 import { api, type EntryView, type TaskHit } from '../../api/client'
@@ -24,12 +24,20 @@ function savedOrder(): 'asc' | 'desc' {
   }
 }
 
-/** Monday to Friday of one week, plus a weekend day with time on it, and the chosen day's entries below. */
-export function Week({ now, running, pick }: { now: number; running: boolean; pick: Pick }) {
+/**
+ * Monday to Friday of one week, plus a weekend day with time on it, and the chosen day's entries below.
+ * <c>start</c>: a past day to open first instead of today.
+ */
+export function Week({ now, running, pick, start }: { now: number; running: boolean; pick: Pick; start?: string }) {
   const { t } = useTranslation()
   const today = companyClock(now).date
-  const [monday, setMonday] = useState(() => weekStart(today))
-  const [day, setDay] = useState(() => (isWeekend(today) ? addDays(weekStart(today), 4) : today))
+  const [first] = useState(() => (start && start <= today ? start : null))
+  const [monday, setMonday] = useState(() => weekStart(first ?? today))
+  const [day, setDay] = useState(() => first ?? (isWeekend(today) ? addDays(weekStart(today), 4) : today))
+  const section = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (first) section.current?.scrollIntoView({ block: 'start' })
+  }, [first])
   const sunday = addDays(monday, 6)
   const view = useQuery({
     queryKey: timeKeys.entries(monday, sunday), queryFn: () => api.entries(monday, sunday),
@@ -49,7 +57,7 @@ export function Week({ now, running, pick }: { now: number; running: boolean; pi
   }
 
   return (
-    <section className="card" aria-labelledby="week-title">
+    <section ref={section} className="card" aria-labelledby="week-title">
       <div className={css.head}>
         <div>
           <h2 id="week-title">{t('hours.week.title', { n: isoWeek(monday), from: shortDate(monday), to: shortDate(addDays(monday, 4)) })}</h2>
