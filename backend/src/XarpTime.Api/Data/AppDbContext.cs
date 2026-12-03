@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using XarpTime.Core.Audit;
 using XarpTime.Core.Tasks;
+using XarpTime.Core.Time;
 using XarpTime.Core.Users;
 
 namespace XarpTime.Api.Data;
@@ -12,6 +13,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
     public DbSet<WorkTask> Tasks => Set<WorkTask>();
 
+    public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
+
     public DbSet<AuditEntry> AuditLog => Set<AuditEntry>();
 
     /// <summary>Keys that sign the session cookie. In the database, so a new version of the app does not sign everyone out.</summary>
@@ -21,6 +24,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     {
         model.HasPostgresExtension("pg_trgm");
         model.HasPostgresExtension("unaccent");
+        model.HasPostgresExtension("btree_gist");
 
         model.Entity<User>(user =>
         {
@@ -62,6 +66,27 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             task.HasIndex(t => t.SearchText).HasMethod("gin").HasOperators("gin_trgm_ops");
             task.HasIndex(t => t.NumberPath).HasOperators("text_pattern_ops");
             task.HasIndex(t => t.NeedsReview).HasFilter("needs_review");
+        });
+
+        model.Entity<TimeEntry>(entry =>
+        {
+            entry.ToTable("time_entries", t =>
+            {
+                t.HasCheckConstraint("ck_time_entries_kind", "kind in ('Work', 'Break')");
+                t.HasCheckConstraint("ck_time_entries_end_after_start", "ended_at is null or ended_at > started_at");
+                t.HasCheckConstraint("ck_time_entries_finished_work_has_task", "kind <> 'Work' or ended_at is null or task_id is not null");
+            });
+            entry.Property(e => e.Kind).HasConversion<string>().HasMaxLength(10);
+            entry.Property(e => e.Note).HasMaxLength(TimeEntry.NoteMax);
+            entry.Property(e => e.Version).IsRowVersion();
+            entry.Ignore(e => e.IsRunning);
+            entry.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+            entry.HasOne<WorkTask>().WithMany().HasForeignKey(e => e.TaskId).OnDelete(DeleteBehavior.Restrict);
+            // One thing runs at a time per person: a timer or a break, never both.
+            entry.HasIndex(e => e.UserId).IsUnique().HasFilter("ended_at is null").HasDatabaseName("ux_time_entries_one_running");
+            entry.HasIndex(e => new { e.UserId, e.StartedAt });
+            entry.HasIndex(e => e.TaskId);
+            // Nothing overlaps per person: an exclusion constraint in the migration (EF cannot describe it).
         });
 
         model.Entity<AuditEntry>(entry =>

@@ -1,4 +1,5 @@
 using NodaTime;
+using NodaTime.TimeZones;
 
 namespace XarpTime.Core.Time;
 
@@ -29,4 +30,15 @@ public static class WorkCalendar
     /// <summary>The moments a day starts and ends. A day is 23 or 25 hours long when the clock changes.</summary>
     public static Interval BoundsOf(LocalDate day) =>
         new(Zone.AtStartOfDay(day).ToInstant(), Zone.AtStartOfDay(day.PlusDays(1)).ToInstant());
+
+    /// <summary>A date and time on the company clock as a moment. In the hour the clock goes back, the first one.</summary>
+    public static Instant ToInstant(LocalDateTime local) => Zone.ResolveLocal(local, Resolvers.LenientResolver).ToInstant();
+
+    public static LocalDateTime ToLocal(Instant moment) => moment.InZone(Zone).LocalDateTime;
+
+    /// <summary>Monday of the week the day is in.</summary>
+    public static LocalDate WeekStart(LocalDate day) => day.DayOfWeek == IsoDayOfWeek.Monday ? day : day.Previous(IsoDayOfWeek.Monday);
+
+    /// <summary>The moments from the start of <paramref name="from"/> to the end of <paramref name="to"/>.</summary>
+    public static Interval BoundsOf(LocalDate from, LocalDate to) => new(BoundsOf(from).Start, BoundsOf(to).End);
 }

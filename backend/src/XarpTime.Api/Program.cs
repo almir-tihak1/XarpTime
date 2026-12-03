@@ -11,6 +11,7 @@ using XarpTime.Api.Data;
 using XarpTime.Api.Features.Account;
 using XarpTime.Api.Features.Admin;
 using XarpTime.Api.Features.Tasks;
+using XarpTime.Api.Features.Time;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -56,6 +57,7 @@ app.MapAccount(app.Environment);
 app.MapUserAdmin();
 app.MapTasks();
 app.MapTaskAdmin();
+app.MapTime();
 if (app.Environment.IsDevelopment()) app.MapOpenApi().AllowAnonymous();
 
 // Unknown API addresses are 404. Everything else is a page of the React app.

@@ -13,6 +13,15 @@ export type AdminTaskLevel = Schemas['AdminTaskLevel']
 export type ReviewTask = Schemas['ReviewTask']
 export type NewTaskRequest = Schemas['NewTaskRequest']
 export type ChangeTaskRequest = Schemas['ChangeTaskRequest']
+export type EntryView = Schemas['EntryView']
+export type TimerState = Schemas['TimerState']
+export type EntriesView = Schemas['EntriesView']
+export type DayTotal = Schemas['DayTotal']
+export type Progress = Schemas['Progress']
+export type StartRequest = Schemas['StartRequest']
+export type RunningChange = Schemas['RunningChange']
+export type NewEntryRequest = Schemas['NewEntryRequest']
+export type EntryChange = Schemas['EntryChange']
 
 export class ApiError extends Error {
   readonly status: number
@@ -82,4 +91,20 @@ export const api = {
   tasksToReview: () => request<ReviewTask[]>('GET', '/admin/tasks/review'),
   addTask: (task: NewTaskRequest) => request<AdminTask>('POST', '/admin/tasks', task),
   changeTask: (id: number, change: ChangeTaskRequest) => request<AdminTask>('PUT', `/admin/tasks/${id}`, change),
+
+  /** Times are dates and times on the company clock, like 2026-12-03T08:30:00. Without one: now. */
+  timerState: () => request<TimerState>('GET', '/time/state'),
+  entries: (from: string, to: string) => request<EntriesView>('GET', `/time/entries${query({ from, to })}`),
+  recentTasks: () => request<TaskHit[]>('GET', '/time/recent-tasks'),
+  start: (start: StartRequest) => request<TimerState>('POST', '/time/start', start),
+  stop: (at?: string | null) => request<TimerState>('POST', '/time/stop', { at: at ?? null }),
+  switchTask: (taskId: number, note?: string | null, at?: string | null) =>
+    request<TimerState>('POST', '/time/switch', { taskId, note: note ?? null, at: at ?? null }),
+  takeBreak: (at?: string | null) => request<TimerState>('POST', '/time/break', { at: at ?? null }),
+  resume: () => request<TimerState>('POST', '/time/resume'),
+  endBreak: () => request<TimerState>('POST', '/time/end-break'),
+  changeRunning: (change: RunningChange) => request<TimerState>('PATCH', '/time/running', change),
+  addEntry: (entry: NewEntryRequest) => request<EntryView>('POST', '/time/entries', entry),
+  changeEntry: (id: string, change: EntryChange) => request<EntryView>('PUT', `/time/entries/${id}`, change),
+  deleteEntry: (id: string) => request<void>('DELETE', `/time/entries/${id}`),
 }

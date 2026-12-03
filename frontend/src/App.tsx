@@ -8,6 +8,7 @@ import { LoginPage } from './pages/LoginPage'
 import { MessagePage } from './pages/MessagePage'
 import { pages, type Page } from './shell/navigation'
 import { Shell } from './shell/Shell'
+import { HoursPage } from './pages/hours/HoursPage'
 import { TasksPage } from './pages/tasks/TasksPage'
 
 export function App() {
@@ -44,6 +45,7 @@ export function App() {
 /** The pages that are built so far. The rest say in which phase they come. */
 function PageFor({ page }: { page: Page }) {
   switch (page.id) {
+    case 'hours': return <HoursPage />
     case 'tasks': return <TasksPage />
     default: return <ComingSoonPage page={page} />
   }

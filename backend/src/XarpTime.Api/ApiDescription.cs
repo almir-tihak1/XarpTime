@@ -10,7 +10,11 @@ public static class ApiDescription
     public static void DescribeNodaTime(this OpenApiOptions options) => options.AddSchemaTransformer((schema, context, _) =>
     {
         var type = Nullable.GetUnderlyingType(context.JsonTypeInfo.Type) ?? context.JsonTypeInfo.Type;
-        var format = type == typeof(LocalDate) ? "date" : type == typeof(Instant) ? "date-time" : null;
+        // A LocalDateTime is a date and time on the company clock without a zone, like 2026-12-03T08:30:00.
+        var format = type == typeof(LocalDate) ? "date"
+            : type == typeof(Instant) ? "date-time"
+            : type == typeof(LocalDateTime) ? "local-date-time"
+            : null;
         if (format is not null)
         {
             schema.Type = JsonSchemaType.String;
