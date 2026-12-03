@@ -6,8 +6,6 @@ import i18n from '../i18n'
  */
 export const companyZone = 'Europe/Sarajevo'
 
-const locale = () => (i18n.language === 'bs' ? 'bs-BA' : 'en-GB')
-
 /** Times are typed as HH:MM. Shortcuts work too: 8 → 08:00, 830 → 08:30, 17.45 → 17:45, 8:3 → 08:30. */
 export function parseTime(text: string): string | null {
   const value = text.trim()
@@ -87,25 +85,63 @@ export function hms(milliseconds: number): string {
 }
 
 const format = (date: string, options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat(locale(), { ...options, timeZone: 'UTC' }).format(toUtc(date))
+  new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' }).format(toUtc(date))
 
-/** Thursday, 3 December 2026 */
-export const longDay = (date: string) => format(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+/**
+ * Bosnian names are written out here rather than taken from the browser: not every browser has Bosnian date data
+ * (the Chromium in the Claude app showed "2026 M12" and "Thu"). The names are CLDR's; the year has no closing period, so a
+ * sentence that ends with a date does not end with two. Numeric dates keep together on one line (no-break spaces).
+ * English comes from the browser, which always has it.
+ */
+const bosnian = {
+  months: ['januar', 'februar', 'mart', 'april', 'maj', 'juni', 'juli', 'august', 'septembar', 'oktobar', 'novembar', 'decembar'],
+  // Monday first, as weekday() counts.
+  weekdays: ['ponedjeljak', 'utorak', 'srijeda', 'četvrtak', 'petak', 'subota', 'nedjelja'],
+  short: ['pon', 'uto', 'sri', 'čet', 'pet', 'sub', 'ned'],
+  narrow: ['p', 'u', 's', 'č', 'p', 's', 'n'],
+}
 
-/** Thu 3 */
-export const shortWeekday = (date: string) => `${format(date, { weekday: 'short' })} ${Number(date.slice(8, 10))}`
+const inBosnian = () => i18n.language === 'bs'
 
-/** 3.12. or 3 Dec */
-export const shortDate = (date: string) => format(date, { day: 'numeric', month: i18n.language === 'bs' ? 'numeric' : 'short' })
+/** A space a line does not break at, so 1. 11. 2026 never splits over lines in a narrow column. */
+const nb = '\u00a0'
 
-export const monthName = (date: string) => format(date, { month: 'long' })
+function parts(date: string) {
+  const [year, month, day] = date.split('-').map(Number)
+  return { year, month, day }
+}
 
-/** December 2026 */
-export const monthTitle = (date: string) => format(date, { month: 'long', year: 'numeric' })
+/** četvrtak, 3. decembar 2026 or Thursday, 3 December 2026 */
+export function longDay(date: string): string {
+  if (!inBosnian()) return format(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+  const { year, month, day } = parts(date)
+  return `${bosnian.weekdays[weekday(date)]}, ${day}. ${bosnian.months[month - 1]} ${year}`
+}
+
+/** čet 3 or Thu 3 */
+export const shortWeekday = (date: string) =>
+  `${inBosnian() ? bosnian.short[weekday(date)] : format(date, { weekday: 'short' })} ${Number(date.slice(8, 10))}`
+
+/** 3. 12. or 3 Dec */
+export function shortDate(date: string): string {
+  if (!inBosnian()) return format(date, { day: 'numeric', month: 'short' })
+  const { month, day } = parts(date)
+  return `${day}.${nb}${month}.`
+}
+
+/** decembar or December */
+export const monthName = (date: string) => (inBosnian() ? bosnian.months[parts(date).month - 1] : format(date, { month: 'long' }))
+
+/** decembar 2026 or December 2026 */
+export const monthTitle = (date: string) =>
+  inBosnian() ? `${monthName(date)}${nb}${parts(date).year}` : format(date, { month: 'long', year: 'numeric' })
 
 /** 3. 12. 2026 or 3 Dec 2026 */
-export const dateWithYear = (date: string) =>
-  format(date, { day: 'numeric', month: i18n.language === 'bs' ? 'numeric' : 'short', year: 'numeric' })
+export function dateWithYear(date: string): string {
+  if (!inBosnian()) return format(date, { day: 'numeric', month: 'short', year: 'numeric' })
+  const { year, month, day } = parts(date)
+  return `${day}.${nb}${month}.${nb}${year}`
+}
 
 /** 21. 12. – 24. 12. 2026, or one date. */
 export function dateRange(first: string, last: string): string {
@@ -127,4 +163,4 @@ export function addMonths(date: string, months: number): string {
 export const monthEnd = (date: string) => addDays(addMonths(monthStart(date), 1), -1)
 
 /** Th, F: the first letters of the weekday. */
-export const weekdayInitial = (date: string) => format(date, { weekday: 'narrow' })
+export const weekdayInitial = (date: string) => (inBosnian() ? bosnian.narrow[weekday(date)] : format(date, { weekday: 'narrow' }))

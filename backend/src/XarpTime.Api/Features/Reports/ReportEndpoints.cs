@@ -5,6 +5,7 @@ using NodaTime;
 using NodaTime.Text;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
+using XarpTime.Api.Features.Settings;
 using XarpTime.Api.Features.Settlement;
 using XarpTime.Api.Features.Tasks;
 using XarpTime.Core.Absences;
@@ -188,7 +189,8 @@ public static class ReportEndpoints
     private static async Task<(int Target, int Recognized)> TargetAsync(
         AppDbContext db, User user, LocalDate from, LocalDate to, Instant now, CancellationToken cancel)
     {
-        var start = (await CountedPerson.OfAsync(db, [user], cancel))[0].Start;
+        var start = CountedPerson.Of(user).Start;
+        var rules = await db.RulesAsync(cancel);
         var today = WorkCalendar.DayOf(now);
         var first = from > start ? from : start;
         var last = new[] { to, today, user.EmployedTo ?? to }.Min();
@@ -208,11 +210,11 @@ public static class ReportEndpoints
             // All the counted working days of the month: the month's norm, even if a weekend at its edge is left out.
             var workdays = WorkCalendar.CountWorkdays(a, b);
             target += workdays >= WorkCalendar.CountWorkdays(counted.From, counted.To)
-                ? MonthSettlement.Norm(month, counted.From, counted.To)
-                : workdays * WorkRules.DailyMinutes;
+                ? MonthSettlement.Norm(month, counted.From, counted.To, rules.For(month).MonthlyMinutes)
+                : rules.Target(a, b);
             for (var day = a; day <= b; day = day.PlusDays(1))
             {
-                if (WorkCalendar.IsWorkday(day) && absences.Any(x => x.FirstDay <= day && x.LastDay >= day)) recognized += WorkRules.DailyMinutes;
+                if (WorkCalendar.IsWorkday(day) && absences.Any(x => x.FirstDay <= day && x.LastDay >= day)) recognized += rules.For(day).DailyMinutes;
             }
         }
         return (target, recognized);

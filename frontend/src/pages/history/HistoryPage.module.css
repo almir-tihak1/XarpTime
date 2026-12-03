@@ -1,0 +1,31 @@
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.title { margin: 0; align-self: center; }
+.select { height: 38px; min-width: 200px; }
+.tableWrap { overflow-x: auto; margin-top: 14px; }
+.table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.table th, .table td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+.table thead th { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding: 8px 10px; white-space: nowrap; }
+.table tbody tr:last-child > * { border-bottom: 0; }
+.nowrap { white-space: nowrap; }
+.sub { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.details { min-width: 240px; font-size: 13px; }
+.details ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.details li { overflow-wrap: anywhere; }
+.reason { min-width: 140px; overflow-wrap: anywhere; font-size: 13px; }
+
+@media (max-width: 600px) {
+  .filters > :global(.field), .select { width: 100%; }
+}
+
+/* On a phone every change is a card: when and who on top, then what changed, then why. */
+@media (max-width: 700px) {
+  .table thead { display: none; }
+  .table, .table tbody { display: block; }
+  .table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .table tbody tr:last-child { border-bottom: 0; }
+  .table td { display: block; padding: 0; border: 0; min-width: 0; }
+  .table td:nth-child(n + 3) { grid-column: 1 / -1; }
+  .details, .reason { min-width: 0; }
+  .reason { color: var(--muted); font-style: italic; }
+  .table td.noReason { display: none; }
+}

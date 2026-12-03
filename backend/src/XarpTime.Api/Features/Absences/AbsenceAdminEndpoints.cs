@@ -17,6 +17,9 @@ namespace XarpTime.Api.Features.Absences;
 /// </summary>
 public record AdminAbsence(Guid PersonId, string PersonName, decimal DaysLeft, bool Locked, AbsenceView Absence);
 
+/// <summary>An absence an admin enters for someone. It is approved at once.</summary>
+public record AdminAbsenceRequest(Guid PersonId, AbsenceKind Kind, LocalDate FirstDay, LocalDate LastDay, bool HalfDay, string? Note);
+
 /// <summary>What waits for a decision, oldest first, and what was decided lately, newest first.</summary>
 public record AdminAbsences(List<AdminAbsence> Open, List<AdminAbsence> Decided);
 
@@ -29,6 +32,7 @@ public static class AbsenceAdminEndpoints
     {
         var admin = app.MapGroup("/api/admin/absences").WithTags("Absences").RequireAuthorization(Policies.Admin);
         admin.MapGet("/", List);
+        admin.MapPost("/", Enter);
         admin.MapPost("/{id:guid}/approve", ApproveRequest);
         admin.MapPost("/{id:guid}/reject", Reject);
         admin.MapPost("/{id:guid}/cancel", Cancel);
@@ -57,6 +61,33 @@ public static class AbsenceAdminEndpoints
                 row.user.Id, row.user.DisplayName, left[row.user.Id],
                 closedThrough.TryGetValue(row.user.Id, out var closed) && row.view.FirstDay <= closed, row.view)).ToList();
         return TypedResults.Ok(new AdminAbsences(await Rows(open), await Rows(decided)));
+    }
+
+    /// <summary>
+    /// An absence the admin enters for someone, such as sick leave reported by phone. It needs no request and is
+    /// approved at once; a vacation takes its days off the balance. The history shows who entered it.
+    /// </summary>
+    private static async Task<Results<Ok<AbsenceView>, NotFound, ValidationProblem, ProblemHttpResult>> Enter(
+        AdminAbsenceRequest request, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel)
+    {
+        var (admin, now) = (principal.UserId(), clock.GetCurrentInstant());
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == request.PersonId, cancel);
+        if (user is null) return TypedResults.NotFound();
+        var asked = new AbsenceRequest(request.Kind, request.FirstDay, request.LastDay, request.HalfDay, request.Note);
+        if (AbsenceEndpoints.Check(asked, user) is { } wrong) return wrong;
+        if (AbsenceEndpoints.Clean(request.Note, out var note)) return ApiProblem.Invalid("note", "tooLong");
+
+        var absence = new Absence
+        {
+            UserId = user.Id, Kind = request.Kind, FirstDay = request.FirstDay, LastDay = request.LastDay, HalfDay = request.HalfDay,
+            Note = note, Status = AbsenceStatus.Pending, RequestedAt = now,
+        };
+        db.Absences.Add(absence);
+        AbsenceEndpoints.Approve(db, absence, admin, now);
+        db.Record(clock, admin, "absence", absence.Id, "entered", null, AbsenceEndpoints.Snapshot(absence), user.Id);
+
+        if (await AbsenceEndpoints.SaveAsync(db, cancel) is { } problem) return problem;
+        return TypedResults.Ok((await AbsenceEndpoints.ToViewsAsync(db, [absence], cancel))[0]);
     }
 
     private static Task<Results<Ok<AbsenceView>, NotFound, ValidationProblem, ProblemHttpResult>> ApproveRequest(

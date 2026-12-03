@@ -55,6 +55,25 @@ export type ReportPerson = Schemas['ReportPerson']
 export type ReportTask = Schemas['ReportTask']
 export type ReportEntry = Schemas['ReportEntry']
 export type ReportEntries = Schemas['ReportEntries']
+export type PersonRow = Schemas['PersonRow']
+export type PersonView = Schemas['PersonView']
+export type AccountLine = Schemas['AccountLine']
+export type BalanceAccount = Schemas['BalanceAccount']
+export type BalanceKind = Schemas['BalanceKind']
+export type NewPersonRequest = Schemas['NewPersonRequest']
+export type PersonChange = Schemas['PersonChange']
+export type OpeningRequest = Schemas['OpeningRequest']
+export type CorrectionRequest = Schemas['CorrectionRequest']
+export type RulesView = Schemas['RulesView']
+export type CurrentRules = Schemas['CurrentRules']
+export type SettingsView = Schemas['SettingsView']
+export type RulesRequest = Schemas['RulesRequest']
+export type HistoryRow = Schemas['HistoryRow']
+export type HistoryPage = Schemas['HistoryPage']
+export type Badges = Schemas['Badges']
+export type AdminAbsenceRequest = Schemas['AdminAbsenceRequest']
+/** Which history to show: about one person, about one kind of thing, or everything. */
+export interface HistoryFilter { person?: string | null; entity?: string | null }
 /**
  * What a report shows. Without a person: your own time. Admins can also ask for anyone's, or "all" for everyone's.
  * Dates like 2026-12-03, both included; without them the report runs from the first entry to today.
@@ -165,6 +184,32 @@ export const api = {
     request<MonthOverview>('POST', `/admin/months/${month.slice(0, 7)}/reopen`, { personId, version, reason }),
 
   users: () => request<UserListItem[]>('GET', '/admin/users'),
+  people: () => request<PersonRow[]>('GET', '/admin/people'),
+  person: (id: string) => request<PersonView>('GET', `/admin/people/${id}`),
+  addPerson: (person: NewPersonRequest) => request<PersonView>('POST', '/admin/people', person),
+  changePerson: (id: string, change: PersonChange) => request<PersonView>('PUT', `/admin/people/${id}`, change),
+  setOpening: (id: string, opening: OpeningRequest) => request<PersonView>('PUT', `/admin/people/${id}/opening`, opening),
+  correct: (id: string, correction: CorrectionRequest) => request<PersonView>('POST', `/admin/people/${id}/corrections`, correction),
+  history: (filter: HistoryFilter, page: number) => request<HistoryPage>('GET', `/admin/history${query({ ...filter, page })}`),
+
+  /** The working rules in force today, for everyone. */
+  rules: () => request<CurrentRules>('GET', '/rules'),
+  settings: () => request<SettingsView>('GET', '/admin/settings'),
+  setRules: (rules: RulesRequest) => request<SettingsView>('PUT', '/admin/settings', rules),
+  removeRules: (validFrom: string) => request<SettingsView>('DELETE', `/admin/settings/${validFrom}`),
+  badges: () => request<Badges>('GET', '/badges'),
+
+  enterAbsence: (absence: AdminAbsenceRequest) => request<AbsenceView>('POST', '/admin/absences', absence),
+
+  /** Someone else's time, for admins. Every change needs a reason, which goes into the history. */
+  personState: (person: string) => request<TimerState>('GET', `/admin/time/${person}/state`),
+  personEntries: (person: string, from: string, to: string) => request<EntriesView>('GET', `/admin/time/${person}/entries${query({ from, to })}`),
+  personAddEntry: (person: string, entry: NewEntryRequest, reason: string) =>
+    request<EntryView>('POST', `/admin/time/${person}/entries`, { ...entry, reason }),
+  personChangeEntry: (person: string, id: string, change: EntryChange, reason: string) =>
+    request<EntryView>('PUT', `/admin/time/${person}/entries/${id}`, { ...change, reason }),
+  personDeleteEntry: (person: string, id: string, reason: string) => request<void>('DELETE', `/admin/time/${person}/entries/${id}`, { reason }),
+  personStop: (person: string, at: string | null, reason: string) => request<TimerState>('POST', `/admin/time/${person}/stop`, { at, reason }),
 
   myChecks: () => request<CheckList>('GET', '/checks'),
   /** Everyone who works here now, or one person. */

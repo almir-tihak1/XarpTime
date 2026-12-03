@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { NavLink, Outlet } from 'react-router'
 import { api, type Me } from '../api/client'
@@ -6,7 +6,7 @@ import { meKey } from '../auth/useMe'
 import { Icon } from './Icon'
 import { LanguageSwitch } from './LanguageSwitch'
 import { Logo } from './Logo'
-import { groups, pagesFor } from './navigation'
+import { groups, pagesFor, type PageId } from './navigation'
 import css from './Shell.module.css'
 import { ToastProvider } from './Toast'
 
@@ -28,6 +28,10 @@ export function Shell({ me }: { me: Me }) {
     onSuccess: (updated) => queries.setQueryData(meKey, updated),
   })
 
+  // Requests waiting for an admin, and problems in recorded time, as counts in the menu.
+  const badges = useQuery({ queryKey: ['badges'], queryFn: api.badges, refetchInterval: 60_000 })
+  const countOf = (id: PageId) => (id === 'requests' ? badges.data?.requests : id === 'checks' ? badges.data?.checks : 0) ?? 0
+
   const visible = pagesFor(me.role)
   const problem = changeLanguage.isError ? t('error.languageFailed') : logout.isError ? t('error.noServer') : null
 
@@ -41,12 +45,20 @@ export function Shell({ me }: { me: Me }) {
             return items.length > 0 && (
               <div className={css.group} key={group}>
                 <span className="lbl">{t(`nav.${group}`)}</span>
-                {items.map((page) => (
-                  <NavLink key={page.id} to={`/${page.id}`}>
-                    <Icon name={page.icon} />
-                    {t(`nav.${page.id}`)}
-                  </NavLink>
-                ))}
+                {items.map((page) => {
+                  const count = countOf(page.id)
+                  return (
+                    <NavLink key={page.id} to={`/${page.id}`}>
+                      <Icon name={page.icon} />
+                      {t(`nav.${page.id}`)}
+                      {count > 0 && (
+                        <span className={`${css.badge} ${page.id === 'checks' ? css.warnBadge : ''}`} title={t(`nav.badge.${page.id}`, { count })}>
+                          {count > 99 ? '99+' : count}
+                        </span>
+                      )}
+                    </NavLink>
+                  )
+                })}
               </div>
             )
           })}

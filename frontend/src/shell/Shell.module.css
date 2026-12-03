@@ -12,6 +12,12 @@
 .nav a:hover { background: var(--brand-soft); }
 .nav a[aria-current='page'] { background: var(--brand); color: var(--brand-ink); }
 .nav a[aria-current='page'] svg { color: var(--brand-ink); }
+.badge {
+  margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; display: inline-flex; align-items: center;
+  justify-content: center; background: var(--brand); color: #fff; font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.warnBadge { background: var(--warn-soft); color: var(--warn); }
+.nav a[aria-current='page'] .badge { background: #fff; color: var(--brand); }
 
 .foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
 .me { display: flex; align-items: center; gap: 10px; padding: 0 10px; }

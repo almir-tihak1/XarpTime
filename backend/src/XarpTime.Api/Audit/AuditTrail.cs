@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using NodaTime;
 using NodaTime.Serialization.SystemTextJson;
 using XarpTime.Api.Data;
@@ -8,8 +9,11 @@ namespace XarpTime.Api.Audit;
 
 public static class AuditTrail
 {
-    private static readonly JsonSerializerOptions Json =
-        new JsonSerializerOptions(JsonSerializerDefaults.Web).ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);
+    /// <summary>As the API writes JSON: kinds and states as words, so the history reads without a key.</summary>
+    private static readonly JsonSerializerOptions Json = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    }.ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);
 
     /// <summary>Adds a history row. It is saved together with the change, so there is never a change without its row.</summary>
     public static void Record(

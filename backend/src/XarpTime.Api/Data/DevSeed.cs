@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
-using XarpTime.Core.Balances;
 using XarpTime.Core.Users;
 
 namespace XarpTime.Api.Data;
@@ -12,7 +11,7 @@ public static class DevSeed
     public const string EmployeeEmail = "zaposleni@dev.local";
 
     /// <summary>
-    /// The dev people start using the app on this day: an opening balance of 0 hours is dated here, so months are
+    /// The dev people start using the app on this day: their opening balance (0 hours) is dated here, so months are
     /// counted and closed from here on, not from the first day of work.
     /// </summary>
     public static readonly LocalDate OpeningDay = new(2026, 11, 1);
@@ -34,16 +33,8 @@ public static class DevSeed
             await db.SaveChangesAsync();
         }
 
-        var people = await db.Users.Where(u => u.Email == AdminEmail || u.Email == EmployeeEmail).Select(u => u.Id).ToListAsync();
-        var opened = await db.BalanceEntries.Where(e => people.Contains(e.UserId) && e.Kind == BalanceKind.Opening).Select(e => e.UserId).ToListAsync();
-        foreach (var id in people.Except(opened))
-        {
-            db.BalanceEntries.Add(new BalanceEntry
-            {
-                UserId = id, Account = BalanceAccount.Minutes, Kind = BalanceKind.Opening, Date = OpeningDay, Amount = 0,
-                Note = "dev opening balance", CreatedAt = now,
-            });
-        }
+        var unopened = await db.Users.Where(u => (u.Email == AdminEmail || u.Email == EmployeeEmail) && u.OpeningDate == null).ToListAsync();
+        foreach (var user in unopened) user.OpeningDate = OpeningDay;
         await db.SaveChangesAsync();
     }
 }

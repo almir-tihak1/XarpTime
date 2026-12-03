@@ -1,11 +1,15 @@
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
 import { api, type Progress, type TaskHit, type TimerState } from '../../api/client'
+import { useMe } from '../../auth/useMe'
 import { useToast } from '../../shell/useToast'
 import { TaskPicker } from '../../tasks/TaskPicker'
-import { at, companyClock, hm, longDay, monthName } from '../../time/time'
-import { useNow, useTimeAction, useTimerState } from '../../time/useTime'
+import { taskTitle } from '../../tasks/taskView'
+import { TimeOwnerContext } from '../../time/owner'
+import { at, companyClock, dateOf, hm, longDay, monthName, shortDate, timeOf } from '../../time/time'
+import { timeKeys, useNow, useTimeAction, useTimerState } from '../../time/useTime'
 import { MessagePage } from '../MessagePage'
 import { PageHeader } from '../PageHeader'
 import { Tracker } from './Tracker'
@@ -27,9 +31,16 @@ export function HoursPage() {
   const running = state.data?.running ?? null
   const pause = state.data?.break ?? null
   // ?day=2026-12-01 opens that day, as the Validations page does to fix a problem.
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const asked = params.get('day') ?? ''
   const askedDay = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : undefined
+  // Admins can open someone else's hours: ?person=<id>, as the Validations page does.
+  const me = useMe().data
+  const isAdmin = me?.role === 'admin'
+  const asking = params.get('person')
+  const other = isAdmin && asking && asking !== me?.id ? asking : null
+  const users = useQuery({ queryKey: ['users'], queryFn: api.users, enabled: isAdmin })
+  const people = (users.data ?? []).filter((u) => u.id !== me?.id && (u.isActive || u.id === other)).sort((a, b) => a.name.localeCompare(b.name))
 
   // Ctrl+K (or Cmd+K) opens the task picker, as the task field does.
   useEffect(() => {
@@ -54,15 +65,44 @@ export function HoursPage() {
     )
   }
   const clock = companyClock(now)
-
-  return (
-    <>
-      <PageHeader title={t('nav.hours')} intro={`${longDay(clock.date)} · ${clock.time}`}>
-        <span className="spacer" />
+  const picker = picking && (
+    <TaskPicker title={picking.title} start={picking.start} onPick={picking.done} onClose={() => setPicking(null)} />
+  )
+  const header = (
+    <PageHeader title={t('nav.hours')} intro={`${longDay(clock.date)} · ${clock.time}`}>
+      <span className="spacer" />
+      {isAdmin && me && (
+        <label className={css.whose}>
+          <span className="lbl">{t('hours.other.whose')}</span>
+          <select className="input" value={other ?? ''} onChange={(event) => setParams(event.target.value ? { person: event.target.value } : {})}>
+            <option value="">{me.name}</option>
+            {people.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          </select>
+        </label>
+      )}
+      {!other && (
         <button type="button" className="btn sm" onClick={() => document.getElementById('tracker-task')?.click()}>
           {t('hours.searchTasks')} <span className={css.keyHint}>Ctrl K</span>
         </button>
-      </PageHeader>
+      )}
+    </PageHeader>
+  )
+
+  if (other) {
+    return (
+      <>
+        {header}
+        <OtherHours
+          key={other} person={other} name={users.data?.find((u) => u.id === other)?.name ?? ''} now={now} pick={pick} start={askedDay}
+        />
+        {picker}
+      </>
+    )
+  }
+
+  return (
+    <>
+      {header}
       <IdleNotice state={state.data} offset={Date.parse(state.data.now) - state.dataUpdatedAt} />
       <Tracker key={running?.id ?? pause?.id ?? 'idle'} state={state.data} now={now} pick={pick} />
       <div className={css.totals}>
@@ -71,10 +111,60 @@ export function HoursPage() {
         <Tile label={monthName(state.data.today)} progress={state.data.month} extra={liveMinutes(state.data, now)} />
       </div>
       <Week key={askedDay ?? 'today'} now={now} running={!!running} pick={pick} start={askedDay} />
-      {picking && (
-        <TaskPicker title={picking.title} start={picking.start} onPick={picking.done} onClose={() => setPicking(null)} />
-      )}
+      {picker}
     </>
+  )
+}
+
+/**
+ * An admin looks at someone else's time: the same totals and week, and every change needs a reason that goes into
+ * the history. A timer or break the person forgot can be stopped here.
+ */
+function OtherHours({ person, name, now, pick, start }: { person: string; name: string; now: number; pick: Pick; start?: string }) {
+  const { t } = useTranslation()
+  const toast = useToast()
+  const [reason, setReason] = useState('')
+  const state = useQuery({ queryKey: timeKeys.person(person), queryFn: () => api.personState(person), refetchInterval: 30_000 })
+  // Their state must not replace your own, so the answer is not handed on.
+  const stop = useTimeAction(async () => { await api.personStop(person, null, reason) })
+  const running = state.data?.running ?? state.data?.break ?? null
+  const since = running && (dateOf(running.start) === companyClock(now).date ? timeOf(running.start) : `${shortDate(dateOf(running.start))} ${timeOf(running.start)}`)
+
+  return (
+    <TimeOwnerContext.Provider value={{ person, reason: reason.trim() }}>
+      <section className={`card ${css.other}`} aria-label={t('hours.other.title', { name })}>
+        <p className={css.otherIntro}>{t('hours.other.intro', { name })}</p>
+        <label className={`field ${css.reason}`}>
+          <span className="lbl">{t('hours.other.reason')}</span>
+          <input
+            className="input" autoComplete="off" maxLength={500} value={reason} placeholder={t('hours.other.reasonPlaceholder')}
+            onChange={(event) => setReason(event.target.value)}
+          />
+        </label>
+        {running && (
+          <div className={css.otherRunning} role="status">
+            <span className={css.liveDot} />
+            <span>
+              {running.kind === 'break'
+                ? t('hours.other.onBreak', { name, since })
+                : t('hours.other.running', { name, since, task: running.task ? taskTitle(running.task) : t('hours.noTask') })}
+            </span>
+            <button
+              type="button" className="btn sm" disabled={stop.isPending}
+              onClick={() => stop.mutate(undefined, { onSuccess: () => toast(t('hours.other.stopped')) })}
+            >{t('hours.other.stop')}</button>
+          </div>
+        )}
+      </section>
+      {state.data && (
+        <div className={css.totals}>
+          <Tile label={t('hours.today')} progress={state.data.day} extra={liveMinutes(state.data, now)} />
+          <Tile label={t('hours.thisWeek')} progress={state.data.week} extra={liveMinutes(state.data, now)} />
+          <Tile label={monthName(state.data.today)} progress={state.data.month} extra={liveMinutes(state.data, now)} />
+        </div>
+      )}
+      <Week key={start ?? 'today'} now={now} running={!!running} pick={pick} start={start} />
+    </TimeOwnerContext.Provider>
   )
 }
 

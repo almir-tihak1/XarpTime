@@ -163,7 +163,7 @@ public static class AbsenceEndpoints
     }
 
     /// <summary>The rules for a new absence. The database checks the same and refuses overlaps.</summary>
-    private static ValidationProblem? Check(AbsenceRequest request, User user)
+    internal static ValidationProblem? Check(AbsenceRequest request, User user)
     {
         if (request.LastDay < request.FirstDay) return ApiProblem.Invalid("lastDay", "beforeFirst");
         if (Period.Between(request.FirstDay, request.LastDay, PeriodUnits.Days).Days >= Absence.SpanMax) return ApiProblem.Invalid("lastDay", "tooLong");

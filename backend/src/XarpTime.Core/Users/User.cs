@@ -37,5 +37,17 @@ public class User
     /// <summary>Vacation days added on 1 January of every year. Changing it does not change earlier years.</summary>
     public decimal VacationDaysPerYear { get; set; } = XarpTime.Core.Time.WorkRules.VacationDaysPerYear;
 
+    /// <summary>
+    /// The day of the opening balance: the accounts count from this day, and everything before it is in the opening
+    /// balance. Null without an opening balance: counted from the first day of work.
+    /// </summary>
+    public LocalDate? OpeningDate { get; set; }
+
     public Instant CreatedAt { get; init; }
+
+    /// <summary>Changes with every save, so two admins cannot overwrite each other's changes.</summary>
+    public uint Version { get; set; }
+
+    /// <summary>The first day the accounts count: the first day of work, or the opening balance day if that is later.</summary>
+    public LocalDate CountedFrom => OpeningDate is { } opening && opening > EmployedFrom ? opening : EmployedFrom;
 }

@@ -9,6 +9,7 @@ import {
   addDays, at, companyClock, dateOf, endAt, hm, isoWeek, isWeekend, longDay, minutesBetween, parseTime, shortDate,
   shortWeekday, timeOf, weekStart,
 } from '../../time/time'
+import { timeCalls, useTimeOwner } from '../../time/owner'
 import { timeKeys, useTimeAction } from '../../time/useTime'
 import { Cup } from './Cup'
 import type { Pick } from './HoursPage'
@@ -39,8 +40,9 @@ export function Week({ now, running, pick, start }: { now: number; running: bool
     if (first) section.current?.scrollIntoView({ block: 'start' })
   }, [first])
   const sunday = addDays(monday, 6)
+  const owner = useTimeOwner()
   const view = useQuery({
-    queryKey: timeKeys.entries(monday, sunday), queryFn: () => api.entries(monday, sunday),
+    queryKey: timeKeys.entries(monday, sunday, owner.person), queryFn: () => timeCalls(owner).entries(monday, sunday),
     placeholderData: keepPreviousData, refetchInterval: running ? 60_000 : false,
   })
 
@@ -120,6 +122,7 @@ function DayList({ day, today, now, locked, entries, worked, pick, onShowDay }: 
   onShowDay: (date: string) => void
 }) {
   const { t } = useTranslation()
+  const owner = useTimeOwner()
   const [order, setOrder] = useState(savedOrder)
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
@@ -173,7 +176,7 @@ function DayList({ day, today, now, locked, entries, worked, pick, onShowDay }: 
       {adding && !future && !locked && <AddForm day={day} today={today} pick={pick} onShowDay={onShowDay} />}
       <div className={css.list}>
         {rows.length === 0 && !locked && (
-          <p className="empty">{day === today ? t('hours.day.emptyToday') : future ? t('hours.day.future') : t('hours.day.empty')}</p>
+          <p className="empty">{day === today && !owner.person ? t('hours.day.emptyToday') : future ? t('hours.day.future') : t('hours.day.empty')}</p>
         )}
         {rows.map((row) => {
           if (row.kind === 'gap') return <div key={row.key} className={css.gap}>{t('hours.day.gap', { time: hm(row.minutes) })}</div>
@@ -220,7 +223,8 @@ function EntryRow({ item, day, locked, onEdit, onDelete }: { item: Item; day: st
 function DeleteRow({ entry, onDone }: { entry: EntryView; onDone: () => void }) {
   const { t } = useTranslation()
   const toast = useToast()
-  const remove = useTimeAction((id: string) => api.deleteEntry(id))
+  const calls = timeCalls(useTimeOwner())
+  const remove = useTimeAction((id: string) => calls.deleteEntry(id))
   const runningBreak = entry.kind === 'break' && entry.end === null
   const what = `${timeOf(entry.start)} – ${entry.end ? timeOf(entry.end) : t('hours.now')} (${hm(entry.minutes)} h)`
   return (
@@ -249,7 +253,8 @@ function EditRow({ entry, pick, onDone }: { entry: EntryView; pick: Pick; onDone
   const [start, setStart] = useState(timeOf(entry.start))
   const [end, setEnd] = useState(entry.end ? timeOf(entry.end) : '')
   const [note, setNote] = useState(entry.note ?? '')
-  const save = useTimeAction((change: Parameters<typeof api.changeEntry>[1]) => api.changeEntry(entry.id, change))
+  const calls = timeCalls(useTimeOwner())
+  const save = useTimeAction((change: Parameters<typeof api.changeEntry>[1]) => calls.changeEntry(entry.id, change))
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -313,7 +318,8 @@ function AddForm({ day, today, pick, onShowDay }: { day: string; today: string; 
   const [start, setStart] = useState('08:00')
   const [end, setEnd] = useState('12:00')
   const [note, setNote] = useState('')
-  const add = useTimeAction((entry: Parameters<typeof api.addEntry>[0]) => api.addEntry(entry))
+  const calls = timeCalls(useTimeOwner())
+  const add = useTimeAction((entry: Parameters<typeof api.addEntry>[0]) => calls.addEntry(entry))
 
   const chooseTask = () => pick({ title: t('hours.picker.entry'), done: setTask })
 

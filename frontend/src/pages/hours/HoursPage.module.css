@@ -123,3 +123,16 @@
   .addRow > label:first-of-type { grid-column: 1 / -1; }
   .gap { padding-left: 28px; }
 }
+
+/* Someone else's hours, for admins */
+.whose { display: inline-flex; align-items: center; gap: 8px; }
+.whose .input { height: 34px; min-width: 200px; }
+.other { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 18px; border-left: 4px solid var(--warn); }
+.otherIntro { margin: 0; flex: 1 1 260px; font-size: 14px; }
+.reason { flex: 2 1 320px; }
+.otherRunning { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; padding-top: 10px; border-top: 1px solid var(--line); }
+.otherRunning > span:nth-child(2) { flex: 1; min-width: 200px; }
+
+@media (max-width: 600px) {
+  .whose, .whose .input { width: 100%; min-width: 0; }
+}

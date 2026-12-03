@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { absenceKinds, formatDays, useAbsenceAction, useDays, workdays } from '../../absences/absences'
 import { api, type AbsenceKind, type AbsenceRequest, type DaysBalance } from '../../api/client'
+import { useRuleNumbers } from '../../rules/rules'
 import { useToast } from '../../shell/useToast'
 import { addDays, dateWithYear } from '../../time/time'
 import css from './VacationPage.module.css'
@@ -22,6 +23,7 @@ export function AbsenceForm({ balance, isAdmin, closedThrough, range, onRange }:
   const { t } = useTranslation()
   const toast = useToast()
   const daysText = useDays()
+  const rules = useRuleNumbers()
   const [kind, setKind] = useState<AbsenceKind>('vacation')
   const [halfDay, setHalfDay] = useState(false)
   const [note, setNote] = useState('')
@@ -97,7 +99,7 @@ export function AbsenceForm({ balance, isAdmin, closedThrough, range, onRange }:
                 <b>{daysText(days)}</b>
                 {kind === 'vacation'
                   ? <span className="sub">{t('vacation.form.leftAfter')} <b className={leftAfter < 0 ? css.negative : undefined}>{formatDays(leftAfter)}</b></span>
-                  : <span className="sub">{t(kind === 'unpaidLeave' ? 'vacation.form.unpaid' : 'vacation.form.recognised')}</span>}
+                  : <span className="sub">{t(kind === 'unpaidLeave' ? 'vacation.form.unpaid' : 'vacation.form.recognised', rules)}</span>}
               </>
             )}
         </div>

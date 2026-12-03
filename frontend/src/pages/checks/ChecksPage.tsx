@@ -145,14 +145,16 @@ function Row({ check, mine, withName }: { check: CheckView; mine: boolean; withN
         )}
       </div>
       <span className={css.actions}>
-        {mine
-          ? <Link className="btn sm primary" to={`/hours?day=${check.day}`}>{check.entryId ? t('checks.fix') : t('checks.openDay')}</Link>
-          : (
-            <Link
-              className="btn sm" title={t('checks.inReportsTitle', { name: check.personName })}
-              to={`/reports?mode=day&from=${check.day}&person=${check.personId}`}
-            >{t('checks.inReports')}</Link>
-          )}
+        {/* Someone else's day opens in their hours, where an admin fixes it with a reason. */}
+        <Link className="btn sm primary" to={mine ? `/hours?day=${check.day}` : `/hours?day=${check.day}&person=${check.personId}`}>
+          {check.entryId ? t('checks.fix') : t('checks.openDay')}
+        </Link>
+        {!mine && (
+          <Link
+            className="btn sm" title={t('checks.inReportsTitle', { name: check.personName })}
+            to={`/reports?mode=day&from=${check.day}&person=${check.personId}`}
+          >{t('checks.inReports')}</Link>
+        )}
         <button type="button" className="btn sm ghost" disabled={ignore.isPending} onClick={() => ignore.mutate(!check.ignored)}>
           {check.ignored ? t('checks.restore') : t('checks.ignore')}
         </button>
@@ -186,6 +188,9 @@ function useIgnore(check: CheckView, mine: boolean) {
     mutationFn: (ignore: boolean) => (mine ? api.ignoreMine(check.key, ignore) : api.ignoreAny(check.personId, check.key, ignore)),
     onSuccess: (_, ignore) => toast(ignore ? t('checks.ignored') : t('checks.restored')),
     onError: (error) => toast(error instanceof ApiError && error.status === 404 ? t('checks.error.gone') : t('checks.error.failed')),
-    onSettled: () => queries.invalidateQueries({ queryKey: checkKeys.all }),
+    onSettled: () => {
+      void queries.invalidateQueries({ queryKey: checkKeys.all })
+      void queries.invalidateQueries({ queryKey: ['badges'] })
+    },
   })
 }

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using XarpTime.Api.Data;
+using XarpTime.Api.Features.Settings;
 using XarpTime.Core.Absences;
 using XarpTime.Core.Balances;
 using XarpTime.Core.Settlement;
@@ -30,16 +31,9 @@ public sealed record CountedPerson(User User, LocalDate Start)
     /// <summary>The days of the month that count for the person; null when none do.</summary>
     public (LocalDate From, LocalDate To)? DaysIn(LocalDate month) => MonthSettlement.CountedDays(month, Start, User.EmployedTo);
 
-    public static async Task<List<CountedPerson>> OfAsync(AppDbContext db, IReadOnlyCollection<User> users, CancellationToken cancel)
-    {
-        var ids = users.Select(u => u.Id).ToList();
-        var openings = await db.BalanceEntries.AsNoTracking()
-            .Where(e => ids.Contains(e.UserId) && e.Kind == BalanceKind.Opening)
-            .GroupBy(e => e.UserId).Select(g => new { g.Key, First = g.Min(e => e.Date) })
-            .ToDictionaryAsync(o => o.Key, o => o.First, cancel);
-        return users.Select(u => new CountedPerson(
-            u, openings.TryGetValue(u.Id, out var opening) && opening > u.EmployedFrom ? opening : u.EmployedFrom)).ToList();
-    }
+    public static CountedPerson Of(User user) => new(user, user.CountedFrom);
+
+    public static List<CountedPerson> Of(IEnumerable<User> users) => [.. users.Select(Of)];
 }
 
 /// <summary>
@@ -56,9 +50,10 @@ public sealed class SettlementBook
     private readonly Dictionary<Guid, List<BalanceEntry>> lines;
 
     private SettlementBook(
-        LocalDate today, Dictionary<Guid, List<TimeEntry>> entries, Dictionary<Guid, Dictionary<LocalDate, int>> worked,
+        RuleBook rules, LocalDate today, Dictionary<Guid, List<TimeEntry>> entries, Dictionary<Guid, Dictionary<LocalDate, int>> worked,
         Dictionary<Guid, List<Absence>> absences, Dictionary<Guid, List<MonthClosing>> closings, Dictionary<Guid, List<BalanceEntry>> lines)
     {
+        Rules = rules;
         Today = today;
         this.entries = entries;
         this.worked = worked;
@@ -66,6 +61,8 @@ public sealed class SettlementBook
         this.closings = closings;
         this.lines = lines;
     }
+
+    public RuleBook Rules { get; }
 
     public LocalDate Today { get; }
 
@@ -88,6 +85,7 @@ public sealed class SettlementBook
 
         var byPerson = timeEntries.GroupBy(e => e.UserId).ToDictionary(g => g.Key, g => g.ToList());
         return new SettlementBook(
+            await db.RulesAsync(cancel),
             WorkCalendar.DayOf(now),
             byPerson,
             ids.ToDictionary(id => id, id => WorkTime.MinutesByDay(byPerson.GetValueOrDefault(id) ?? [], from, to, now)),
@@ -117,9 +115,10 @@ public sealed class SettlementBook
         if (ClosingOf(person.Id, month) is { } closing) return closing.ToFigures();
         if (MonthSettlement.FirstOf(month) > Today || person.DaysIn(month) is not { } days) return null;
         var settledTo = MonthSettlement.LastOf(month) < Today ? MonthSettlement.LastOf(month) : Today.PlusDays(-1);
+        var rules = Rules.For(MonthSettlement.FirstOf(month));
         return MonthSettlement.Calculate(
             month, days.From, days.To, worked.GetValueOrDefault(person.Id) ?? new Dictionary<LocalDate, int>(),
-            absences.GetValueOrDefault(person.Id) ?? [], settledTo);
+            absences.GetValueOrDefault(person.Id) ?? [], settledTo, rules.MonthlyMinutes, rules.DailyMinutes);
     }
 
     /// <summary>The earliest month before <paramref name="month"/> that counts for the person and is not closed.</summary>

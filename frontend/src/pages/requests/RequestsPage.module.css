@@ -27,3 +27,9 @@
   .actions { justify-content: flex-start; }
   .reason { flex-wrap: wrap; }
 }
+
+/* An absence an admin enters for someone */
+.enter { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 14px; align-items: end; }
+.enterEnd { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+@media (max-width: 1000px) { .enter { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .enter { grid-template-columns: minmax(0, 1fr); } }

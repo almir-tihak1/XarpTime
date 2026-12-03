@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, type HoursAccount, type MonthView, type TeamHours } from '../../api/client'
 import { useMe } from '../../auth/useMe'
+import { useRuleNumbers } from '../../rules/rules'
 import { formatDateTime } from '../../i18n/format'
 import { monthPill, settlementKeys, signedHm, tone, useAbsenceSummary } from '../../settlement/settlement'
 import { Unrecorded } from '../../settlement/Unrecorded'
@@ -18,6 +19,7 @@ import css from './ExtraPage.module.css'
 export function ExtraPage() {
   const { t } = useTranslation()
   const me = useMe()
+  const rules = useRuleNumbers()
   const [thisYear] = useState(() => Number(companyClock(Date.now()).date.slice(0, 4)))
   const [year, setYear] = useState(thisYear)
   const account = useQuery({ queryKey: settlementKeys.account(year), queryFn: () => api.hoursAccount(year), placeholderData: keepPreviousData })
@@ -28,7 +30,7 @@ export function ExtraPage() {
 
   const firstYear = Math.min(account.data?.firstYear ?? thisYear, thisYear)
   const header = (
-    <PageHeader title={t('nav.extra')} intro={t('extra.intro')}>
+    <PageHeader title={t('nav.extra')} intro={t('extra.intro', rules)}>
       <span className="spacer" />
       <div className={css.yearNav}>
         <button type="button" className="btn sm ghost" aria-label={t('extra.previousYear')} disabled={year <= firstYear} onClick={() => setYear(year - 1)}>←</button>
@@ -54,7 +56,7 @@ export function ExtraPage() {
       <Balance account={account.data} />
       <Months account={account.data} />
       {isAdmin && team.data && <Team team={team.data} />}
-      <p className={css.rules}>{t('extra.rules')}</p>
+      <p className={css.rules}>{t('extra.rules', rules)}</p>
     </>
   )
 }

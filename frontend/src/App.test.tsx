@@ -95,7 +95,7 @@ describe('menu', () => {
   it('shows an admin everything', async () => {
     fakeApi({ signedIn: 'admin' })
     open()
-    expect(await linkNames()).toEqual(['Radno vrijeme', 'Odmor', 'Prekovremeni', 'Provjere', 'Izvještaji', 'Zahtjevi', 'Zaključavanje', 'Zadaci', 'Postavke'])
+    expect(await linkNames()).toEqual(['Radno vrijeme', 'Odmor', 'Prekovremeni', 'Provjere', 'Izvještaji', 'Zahtjevi', 'Zaključavanje', 'Zadaci', 'Osobe', 'Postavke', 'Historija'])
   })
 
   it('does not open an admin page for an employee who types the address', async () => {

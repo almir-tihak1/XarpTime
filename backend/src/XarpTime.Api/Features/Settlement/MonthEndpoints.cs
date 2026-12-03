@@ -146,7 +146,7 @@ public static class MonthEndpoints
             await HoldAsync(db, personId, cancel);
             var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == personId, cancel);
             if (user is null) return "notFound";
-            var person = (await CountedPerson.OfAsync(db, [user], cancel))[0];
+            var person = CountedPerson.Of(user);
             if (person.DaysIn(month) is null) return month < person.FirstMonth ? "beforeStart" : "notEmployed";
 
             var book = await SettlementBook.LoadAsync(db, [person], month, MonthSettlement.LastOf(month), now, cancel);
@@ -187,7 +187,7 @@ public static class MonthEndpoints
         var users = await db.Users.AsNoTracking()
             .Where(u => u.EmployedFrom <= last && (u.EmployedTo == null || u.EmployedTo >= first))
             .OrderBy(u => u.DisplayName).ToListAsync(cancel);
-        var people = await CountedPerson.OfAsync(db, users, cancel);
+        var people = CountedPerson.Of(users);
         var book = await SettlementBook.LoadAsync(db, people, first, last, now, cancel);
         var daysLeft = await VacationBalance.LeftAsync(db, users, today.Year, now, cancel);
         var ids = users.Select(u => u.Id).ToList();
@@ -241,7 +241,7 @@ public static class MonthEndpoints
     {
         var thisMonth = MonthSettlement.FirstOf(today);
         var users = await db.Users.AsNoTracking().ToListAsync(cancel);
-        var people = await CountedPerson.OfAsync(db, users, cancel);
+        var people = CountedPerson.Of(users);
         var latest = await db.MonthClosings.AsNoTracking().Where(c => c.ReopenedAt == null)
             .GroupBy(c => c.UserId).Select(g => new { g.Key, Month = g.Max(c => c.Month) })
             .ToDictionaryAsync(l => l.Key, l => l.Month, cancel);

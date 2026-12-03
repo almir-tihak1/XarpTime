@@ -7,7 +7,9 @@ import { useToast } from '../shell/useToast'
 export const timeKeys = {
   all: ['time'] as const,
   state: ['time', 'state'] as const,
-  entries: (from: string, to: string) => ['time', 'entries', from, to] as const,
+  /** Your own entries, or someone else's for an admin. */
+  entries: (from: string, to: string, person?: string | null) => ['time', 'entries', person ?? 'mine', from, to] as const,
+  person: (person: string) => ['time', 'person', person] as const,
   recent: ['time', 'recent'] as const,
 }
 
@@ -35,6 +37,8 @@ export function useTimeProblem() {
   const { t, i18n } = useTranslation()
   return (error: unknown) => {
     if (error instanceof ApiError) {
+      // A change to someone else's time needs a reason.
+      if (error.field === 'reason') return t(error.code === 'tooLong' ? 'hours.other.reasonTooLong' : 'hours.other.reasonMissing')
       if (error.code && i18n.exists(`hours.error.${error.code}`)) return t(`hours.error.${error.code}`)
       if (error.status === 404) return t('hours.error.gone')
     }
@@ -55,6 +59,7 @@ export function useTimeAction<T>(action: (value: T) => Promise<unknown>, done?: 
     onSuccess: (result, value) => {
       if (result && typeof result === 'object' && 'today' in result) queries.setQueryData(timeKeys.state, result)
       void queries.invalidateQueries({ queryKey: timeKeys.all })
+      void queries.invalidateQueries({ queryKey: ['badges'] })
       done?.(result, value)
     },
     onError: (error) => {

@@ -26,12 +26,8 @@ public static class VacationBalance
     /// </summary>
     public static async Task AddYearlyDaysAsync(AppDbContext db, User user, int upToYear, Instant now, CancellationToken cancel)
     {
-        var first = user.EmployedFrom.Year;
-        var opening = await db.BalanceEntries.AsNoTracking()
-            .Where(e => e.UserId == user.Id && e.Account == BalanceAccount.Days && e.Kind == BalanceKind.Opening)
-            .OrderBy(e => e.Date).Select(e => (LocalDate?)e.Date).FirstOrDefaultAsync(cancel);
-        if (opening is { } day) first = Math.Max(first, day is { Month: 1, Day: 1 } ? day.Year : day.Year + 1);
-        var last = user.EmployedTo is { } to ? Math.Min(upToYear, to.Year) : upToYear;
+        var (first, last) = YearsOf(user);
+        last = Math.Min(last, upToYear);
         if (last < first) return;
 
         var have = (await db.BalanceEntries.AsNoTracking()
@@ -46,6 +42,45 @@ public static class VacationBalance
                 values ({user.Id}, 'Days', 'Yearly', {date}, {user.VacationDaysPerYear}, {now})
                 on conflict do nothing
                 """, cancel);
+        }
+    }
+
+    /// <summary>
+    /// The years that get yearly days: from the year the person started, or from the opening balance on (its own
+    /// year only when it is dated 1 January, otherwise the next one), to the year they leave.
+    /// </summary>
+    public static (int First, int Last) YearsOf(User user)
+    {
+        var first = user.EmployedFrom.Year;
+        if (user.OpeningDate is { } day) first = Math.Max(first, day is { Month: 1, Day: 1 } ? day.Year : day.Year + 1);
+        return (first, user.EmployedTo?.Year ?? int.MaxValue);
+    }
+
+    /// <summary>The note on corrections that take back yearly days of a year the person no longer gets, or give them again.</summary>
+    public const string YearlyNote = "yearlyDays";
+
+    /// <summary>
+    /// After a change of the first day of work, the last day or the opening balance: yearly days already added for a
+    /// year that no longer gets them are taken back with a correction, and given again if the year gets them once more.
+    /// Lines are never changed or deleted, so a change always leaves its trace. Saved with the change that caused it.
+    /// </summary>
+    public static async Task AlignYearlyDaysAsync(AppDbContext db, User user, Guid actor, Instant now, CancellationToken cancel)
+    {
+        var (first, last) = YearsOf(user);
+        var lines = await db.BalanceEntries.AsNoTracking()
+            .Where(e => e.UserId == user.Id && e.Account == BalanceAccount.Days
+                && (e.Kind == BalanceKind.Yearly || (e.Kind == BalanceKind.Correction && e.Note == YearlyNote)))
+            .ToListAsync(cancel);
+        foreach (var yearly in lines.Where(l => l.Kind == BalanceKind.Yearly))
+        {
+            var standing = lines.Where(l => l.Date == yearly.Date).Sum(l => l.Amount);
+            var wanted = yearly.Date.Year >= first && yearly.Date.Year <= last ? yearly.Amount : 0;
+            if (standing == wanted) continue;
+            db.BalanceEntries.Add(new BalanceEntry
+            {
+                UserId = user.Id, Account = BalanceAccount.Days, Kind = BalanceKind.Correction, Date = yearly.Date,
+                Amount = wanted - standing, Note = YearlyNote, CreatedAt = now, CreatedBy = actor,
+            });
         }
     }
 

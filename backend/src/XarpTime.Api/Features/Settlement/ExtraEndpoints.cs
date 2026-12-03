@@ -54,7 +54,7 @@ public static class ExtraEndpoints
         if (chosen < 2000 || chosen > today.Year) return ApiProblem.Invalid("year", "invalid");
 
         var user = await db.Users.AsNoTracking().FirstAsync(u => u.Id == principal.UserId(), cancel);
-        var person = (await CountedPerson.OfAsync(db, [user], cancel))[0];
+        var person = CountedPerson.Of(user);
         var book = await SettlementBook.LoadAsync(db, [person], new LocalDate(chosen, 1, 1), new LocalDate(chosen, 12, 31), now, cancel);
         var names = await ClosersAsync(db, book, [person], MonthsOf(chosen, today), cancel);
 
@@ -79,7 +79,7 @@ public static class ExtraEndpoints
         var (first, last) = (new LocalDate(chosen, 1, 1), new LocalDate(chosen, 12, 31));
         var users = await db.Users.AsNoTracking()
             .Where(u => u.EmployedFrom <= last && (u.EmployedTo == null || u.EmployedTo >= first)).ToListAsync(cancel);
-        var people = await CountedPerson.OfAsync(db, users, cancel);
+        var people = CountedPerson.Of(users);
         var book = await SettlementBook.LoadAsync(db, people, first, last, now, cancel);
         var months = MonthsOf(chosen, today);
         var me = principal.UserId();

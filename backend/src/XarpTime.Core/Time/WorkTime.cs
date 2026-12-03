@@ -2,7 +2,10 @@ using NodaTime;
 
 namespace XarpTime.Core.Time;
 
-/// <summary>The agreed rules until settings exist: 7.5 hours a working day, 150 hours a month, 25 vacation days a year.</summary>
+/// <summary>
+/// The agreed rules the app starts with: 7.5 hours a working day, 150 hours a month, 25 vacation days a year.
+/// Admins change them in the settings (<see cref="RuleSet"/>); these are the first rules and the defaults.
+/// </summary>
 public static class WorkRules
 {
     public const int DailyMinutes = 450;

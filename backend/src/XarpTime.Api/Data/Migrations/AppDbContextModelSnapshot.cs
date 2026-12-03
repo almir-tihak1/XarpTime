@@ -585,6 +585,51 @@ namespace XarpTime.Api.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("XarpTime.Core.Time.RuleSet", b =>
+                {
+                    b.Property<LocalDate>("ValidFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_from");
+
+                    b.Property<Instant>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("DailyMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("daily_minutes");
+
+                    b.Property<int>("MonthlyMinutes")
+                        .HasColumnType("integer")
+                        .HasColumnName("monthly_minutes");
+
+                    b.Property<decimal>("VacationDays")
+                        .HasPrecision(4, 1)
+                        .HasColumnType("numeric(4,1)")
+                        .HasColumnName("vacation_days");
+
+                    b.HasKey("ValidFrom")
+                        .HasName("pk_settings");
+
+                    b.HasIndex("CreatedBy")
+                        .HasDatabaseName("ix_settings_created_by");
+
+                    b.ToTable("settings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_settings_daily", "daily_minutes between 1 and 1440");
+
+                            t.HasCheckConstraint("ck_settings_monthly", "monthly_minutes between 1 and 44640");
+
+                            t.HasCheckConstraint("ck_settings_vacation_days", "vacation_days between 0 and 60");
+
+                            t.HasCheckConstraint("ck_settings_valid_from", "extract(day from valid_from) = 1");
+                        });
+                });
+
             modelBuilder.Entity("XarpTime.Core.Time.TimeEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -702,6 +747,10 @@ namespace XarpTime.Api.Data.Migrations
                         .HasColumnType("character varying(2)")
                         .HasColumnName("language");
 
+                    b.Property<LocalDate?>("OpeningDate")
+                        .HasColumnType("date")
+                        .HasColumnName("opening_date");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -714,6 +763,12 @@ namespace XarpTime.Api.Data.Migrations
                         .HasColumnType("numeric(4,1)")
                         .HasDefaultValue(25m)
                         .HasColumnName("vacation_days_per_year");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("Id")
                         .HasName("pk_users");
@@ -853,6 +908,15 @@ namespace XarpTime.Api.Data.Migrations
                         .HasForeignKey("ParentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_tasks_tasks_parent_id");
+                });
+
+            modelBuilder.Entity("XarpTime.Core.Time.RuleSet", b =>
+                {
+                    b.HasOne("XarpTime.Core.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_settings_users_created_by");
                 });
 
             modelBuilder.Entity("XarpTime.Core.Time.TimeEntry", b =>

@@ -129,7 +129,7 @@ public static class CheckEndpoints
     private static async Task<Run> RunAsync(AppDbContext db, List<User> users, Instant now, CancellationToken cancel)
     {
         var today = WorkCalendar.DayOf(now);
-        var people = await CountedPerson.OfAsync(db, users, cancel);
+        var people = CountedPerson.Of(users);
         var closed = await SettlementBook.ClosedThroughAsync(db, people.Select(p => p.Id).ToList(), cancel);
         var open = people.Select(p =>
         {
@@ -159,6 +159,16 @@ public static class CheckEndpoints
             .Run(entries.Where(e => e.UserId == o.Person.Id).ToList(), absences.Where(a => a.UserId == o.Person.Id).ToList(), bookable, o.From, o.To, now)
             .Select(finding => (o.Person.Id, finding))).ToList();
         return new Run(open, findings, entries);
+    }
+
+    /// <summary>The problems the people have now that nobody ignored.</summary>
+    internal static async Task<int> OpenCountAsync(AppDbContext db, List<User> users, Instant now, CancellationToken cancel)
+    {
+        var run = await RunAsync(db, users, now, cancel);
+        var ids = users.Select(u => u.Id).ToList();
+        var ignored = (await db.IgnoredChecks.AsNoTracking().Where(c => ids.Contains(c.UserId)).Select(c => new { c.UserId, c.Key }).ToListAsync(cancel))
+            .Select(c => (c.UserId, c.Key)).ToHashSet();
+        return run.Findings.Count(f => !ignored.Contains((f.Person, f.Finding.Key)));
     }
 
     private static async Task<CheckList> ListAsync(AppDbContext db, List<User> users, Guid me, Instant now, CancellationToken cancel)

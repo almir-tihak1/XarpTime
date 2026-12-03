@@ -4,12 +4,15 @@ using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using NodaTime.Text;
 using Npgsql;
+using XarpTime.Api.Audit;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
 using XarpTime.Api.Features.Absences;
+using XarpTime.Api.Features.Settings;
 using XarpTime.Api.Features.Settlement;
 using XarpTime.Api.Features.Tasks;
 using XarpTime.Core.Absences;
+using XarpTime.Core.Settlement;
 using XarpTime.Core.Tasks;
 using XarpTime.Core.Time;
 
@@ -57,6 +60,12 @@ public record NewEntryRequest(long TaskId, string? Note, LocalDateTime Start, Lo
 public record EntryChange(long? TaskId, string? Note, LocalDateTime Start, LocalDateTime? End, uint Version);
 
 /// <summary>
+/// An admin's change to someone else's time. The reason is required and goes into the history with the entry
+/// before and after.
+/// </summary>
+public sealed record AdminEdit(Guid Admin, string Reason);
+
+/// <summary>
 /// A person's own working time: the timer, breaks and entries. Everyone works only on their own time here;
 /// the person always comes from the sign-in, never from the request.
 /// </summary>
@@ -87,8 +96,12 @@ public static class TimeEndpoints
         TypedResults.Ok(await StateAsync(db, principal.UserId(), clock.GetCurrentInstant(), cancel));
 
     /// <summary>Entries and day totals from one date to another, both included.</summary>
-    private static async Task<Results<Ok<EntriesView>, ValidationProblem>> Entries(
-        string from, string to, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel)
+    private static Task<Results<Ok<EntriesView>, ValidationProblem>> Entries(
+        string from, string to, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel) =>
+        EntriesOfAsync(db, principal.UserId(), from, to, clock.GetCurrentInstant(), cancel);
+
+    internal static async Task<Results<Ok<EntriesView>, ValidationProblem>> EntriesOfAsync(
+        AppDbContext db, Guid user, string from, string to, Instant now, CancellationToken cancel)
     {
         var first = LocalDatePattern.Iso.Parse(from);
         var last = LocalDatePattern.Iso.Parse(to);
@@ -96,15 +109,14 @@ public static class TimeEndpoints
         if (!last.Success || last.Value < first.Value) return ApiProblem.Invalid("to", "invalid");
         if (Period.Between(first.Value, last.Value, PeriodUnits.Days).Days >= RangeMaxDays) return ApiProblem.Invalid("to", "rangeTooLong");
 
-        var now = clock.GetCurrentInstant();
-        var user = principal.UserId();
+        var rules = await db.RulesAsync(cancel);
         var entries = await OverlappingAsync(db, user, WorkCalendar.BoundsOf(first.Value, last.Value), cancel);
         var absences = await db.Absences.AsNoTracking()
             .Where(a => a.UserId == user && a.FirstDay <= last.Value && a.LastDay >= first.Value
                 && (a.Status == AbsenceStatus.Pending || a.Status == AbsenceStatus.Approved || a.Status == AbsenceStatus.CancelRequested))
             .OrderBy(a => a.FirstDay).ToListAsync(cancel);
         var days = WorkTime.MinutesByDay(entries, first.Value, last.Value, now)
-            .Select(day => new DayTotal(day.Key, day.Value, Target(day.Key), Recognized(absences, day.Key))).ToList();
+            .Select(day => new DayTotal(day.Key, day.Value, rules.DayTarget(day.Key), Recognized(rules, absences, day.Key))).ToList();
         return TypedResults.Ok(new EntriesView(
             days, await ToViewsAsync(db, entries, now, cancel), await AbsenceEndpoints.ToViewsAsync(db, absences, cancel),
             await SettlementBook.ClosedThroughAsync(db, user, cancel)));
@@ -141,16 +153,26 @@ public static class TimeEndpoints
         return problem ?? (Results<Ok<TimerState>, ValidationProblem, ProblemHttpResult>)TypedResults.Ok(await StateAsync(db, user, now, cancel));
     }
 
-    private static async Task<Results<Ok<TimerState>, ProblemHttpResult>> Stop(
-        EndRequest request, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel)
-    {
-        var (user, now) = (principal.UserId(), clock.GetCurrentInstant());
-        var running = await RunningAsync(db, user, cancel);
-        if (running?.Kind != EntryKind.Work) return ApiProblem.Conflict("notRunning");
-        if (running.TaskId is null) return ApiProblem.Conflict("taskRequired");
-        if (EndOf(running, request.At, now, out var end) is { } wrong) return wrong;
+    private static Task<Results<Ok<TimerState>, ProblemHttpResult>> Stop(
+        EndRequest request, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel) =>
+        StopAsync(db, clock, principal.UserId(), request.At, null, cancel);
 
-        var problem = await InStepsAsync(db, cancel, () => Close(db, running, end, now));
+    /// <summary>Ends the running timer, or for an admin also a running break someone forgot.</summary>
+    internal static async Task<Results<Ok<TimerState>, ProblemHttpResult>> StopAsync(
+        AppDbContext db, IClock clock, Guid user, LocalDateTime? at, AdminEdit? edit, CancellationToken cancel)
+    {
+        var now = clock.GetCurrentInstant();
+        var running = await RunningAsync(db, user, cancel);
+        if (running is null || (running.Kind != EntryKind.Work && edit is null)) return ApiProblem.Conflict("notRunning");
+        if (running.Kind == EntryKind.Work && running.TaskId is null) return ApiProblem.Conflict("taskRequired");
+        if (EndOf(running, at, now, out var end) is { } wrong) return wrong;
+
+        var before = Snapshot(running);
+        var problem = await InStepsAsync(db, cancel, () =>
+        {
+            Close(db, running, end, now);
+            edit?.Write(db, clock, user, running.Id, "stopped", before, db.Entry(running).State == EntityState.Deleted ? null : Snapshot(running));
+        });
         return problem ?? (Results<Ok<TimerState>, ProblemHttpResult>)TypedResults.Ok(await StateAsync(db, user, now, cancel));
     }
 
@@ -252,10 +274,14 @@ public static class TimeEndpoints
     }
 
     /// <summary>Time added afterwards, for work that was not timed.</summary>
-    private static async Task<Results<Ok<EntryView>, ValidationProblem, ProblemHttpResult>> Add(
-        NewEntryRequest request, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel)
+    private static Task<Results<Ok<EntryView>, ValidationProblem, ProblemHttpResult>> Add(
+        NewEntryRequest request, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel) =>
+        AddAsync(db, clock, principal.UserId(), request, null, cancel);
+
+    internal static async Task<Results<Ok<EntryView>, ValidationProblem, ProblemHttpResult>> AddAsync(
+        AppDbContext db, IClock clock, Guid user, NewEntryRequest request, AdminEdit? edit, CancellationToken cancel)
     {
-        var (user, now) = (principal.UserId(), clock.GetCurrentInstant());
+        var now = clock.GetCurrentInstant();
         if (CleanNote(request.Note, out var note) is { } tooLong) return tooLong;
         var (start, end) = (Moment(request.Start), Moment(request.End));
         if (end <= start) return ApiProblem.Problem(StatusCodes.Status400BadRequest, "endBeforeStart");
@@ -264,17 +290,26 @@ public static class TimeEndpoints
 
         var entry = Work(user, request.TaskId, note, start, now);
         entry.EndedAt = end;
-        var problem = await InStepsAsync(db, cancel, () => db.TimeEntries.Add(entry));
+        var problem = await InStepsAsync(db, cancel, () =>
+        {
+            db.TimeEntries.Add(entry);
+            edit?.Write(db, clock, user, entry.Id, "added", null, Snapshot(entry));
+        });
         return problem ?? (Results<Ok<EntryView>, ValidationProblem, ProblemHttpResult>)TypedResults.Ok((await ToViewsAsync(db, [entry], now, cancel))[0]);
     }
 
-    private static async Task<Results<Ok<EntryView>, NotFound, ValidationProblem, ProblemHttpResult>> Change(
-        Guid id, EntryChange request, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel)
+    private static Task<Results<Ok<EntryView>, NotFound, ValidationProblem, ProblemHttpResult>> Change(
+        Guid id, EntryChange request, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel) =>
+        ChangeAsync(db, clock, principal.UserId(), id, request, null, cancel);
+
+    internal static async Task<Results<Ok<EntryView>, NotFound, ValidationProblem, ProblemHttpResult>> ChangeAsync(
+        AppDbContext db, IClock clock, Guid user, Guid id, EntryChange request, AdminEdit? edit, CancellationToken cancel)
     {
-        var (user, now) = (principal.UserId(), clock.GetCurrentInstant());
+        var now = clock.GetCurrentInstant();
         var entry = await db.TimeEntries.SingleOrDefaultAsync(e => e.Id == id && e.UserId == user, cancel);
         if (entry is null) return TypedResults.NotFound();
         db.Entry(entry).Property(e => e.Version).OriginalValue = request.Version;
+        var before = Snapshot(entry);
 
         var start = Moment(request.Start);
         if (start > now) return ApiProblem.Problem(StatusCodes.Status400BadRequest, "future");
@@ -298,6 +333,7 @@ public static class TimeEndpoints
             }
         }
         entry.UpdatedAt = now;
+        edit?.Write(db, clock, user, entry.Id, "changed", before, Snapshot(entry));
 
         var problem = await InStepsAsync(db, cancel);
         if (problem is not null) return problem;
@@ -305,13 +341,18 @@ public static class TimeEndpoints
     }
 
     /// <summary>Deleting a running break means it was a mistake: the task before it continues as if there had been none.</summary>
-    private static async Task<Results<NoContent, NotFound, ProblemHttpResult>> Delete(
-        Guid id, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel)
+    private static Task<Results<NoContent, NotFound, ProblemHttpResult>> Delete(
+        Guid id, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel) =>
+        DeleteAsync(db, clock, principal.UserId(), id, null, cancel);
+
+    internal static async Task<Results<NoContent, NotFound, ProblemHttpResult>> DeleteAsync(
+        AppDbContext db, IClock clock, Guid user, Guid id, AdminEdit? edit, CancellationToken cancel)
     {
-        var (user, now) = (principal.UserId(), clock.GetCurrentInstant());
+        var now = clock.GetCurrentInstant();
         var entry = await db.TimeEntries.SingleOrDefaultAsync(e => e.Id == id && e.UserId == user, cancel);
         if (entry is null) return TypedResults.NotFound();
 
+        edit?.Write(db, clock, user, entry.Id, "deleted", Snapshot(entry), null);
         var problem = entry is { Kind: EntryKind.Break, IsRunning: true }
             ? await UndoBreakAsync(db, entry, now, cancel)
             : await InStepsAsync(db, cancel, () => db.TimeEntries.Remove(entry));
@@ -344,6 +385,12 @@ public static class TimeEndpoints
         var today = WorkCalendar.DayOf(now);
         var week = WorkCalendar.WeekStart(today);
         var (monthFirst, monthLast) = (today.With(DateAdjusters.StartOfMonth), today.With(DateAdjusters.EndOfMonth));
+        var rules = await db.RulesAsync(cancel);
+        var person = await db.Users.AsNoTracking().FirstAsync(u => u.Id == user, cancel);
+        // The month's norm as month closing has it: a share when the person counts only for part of the month.
+        var monthNorm = MonthSettlement.CountedDays(monthFirst, person.CountedFrom, person.EmployedTo) is { } counted
+            ? MonthSettlement.Norm(monthFirst, counted.From, counted.To, rules.For(monthFirst).MonthlyMinutes)
+            : 0;
         var from = week < monthFirst ? week : monthFirst;
         var to = week.PlusDays(6) > monthLast ? week.PlusDays(6) : monthLast;
         var entries = await OverlappingAsync(db, user, WorkCalendar.BoundsOf(from, to), cancel);
@@ -357,7 +404,7 @@ public static class TimeEndpoints
         int RecognizedFrom(LocalDate first, LocalDate last)
         {
             var minutes = 0;
-            for (var day = first; day <= last; day = day.PlusDays(1)) minutes += Recognized(absences, day);
+            for (var day = first; day <= last; day = day.PlusDays(1)) minutes += Recognized(rules, absences, day);
             return minutes;
         }
 
@@ -365,24 +412,34 @@ public static class TimeEndpoints
             views.SingleOrDefault(v => v.Kind == EntryKind.Work),
             views.SingleOrDefault(v => v.Kind == EntryKind.Break),
             today, now,
-            new Progress(WorkTime.Minutes(entries, WorkCalendar.BoundsOf(today), now), Target(today), RecognizedFrom(today, today)),
+            new Progress(WorkTime.Minutes(entries, WorkCalendar.BoundsOf(today), now), rules.DayTarget(today), RecognizedFrom(today, today)),
             new Progress(
                 WorkTime.Minutes(entries, WorkCalendar.BoundsOf(week, week.PlusDays(6)), now),
-                WorkCalendar.CountWorkdays(week, week.PlusDays(6)) * WorkRules.DailyMinutes,
+                rules.Target(week, week.PlusDays(6)),
                 RecognizedFrom(week, week.PlusDays(6))),
             new Progress(
-                WorkTime.Minutes(entries, WorkCalendar.BoundsOf(monthFirst, monthLast), now), WorkRules.MonthlyMinutes,
+                WorkTime.Minutes(entries, WorkCalendar.BoundsOf(monthFirst, monthLast), now), monthNorm,
                 RecognizedFrom(monthFirst, monthLast)));
     }
 
-    private static int Target(LocalDate day) => WorkCalendar.IsWorkday(day) ? WorkRules.DailyMinutes : 0;
-
-    /// <summary>7.5 hours on a working day of approved sick leave or paid leave; nothing otherwise.</summary>
-    private static int Recognized(IEnumerable<Absence> absences, LocalDate day) =>
+    /// <summary>A working day's hours (7.5) on a working day of approved sick leave or paid leave; nothing otherwise.</summary>
+    private static int Recognized(RuleBook rules, IEnumerable<Absence> absences, LocalDate day) =>
         WorkCalendar.IsWorkday(day) && absences.Any(a => a.IsApproved && a.Kind is AbsenceKind.Sick or AbsenceKind.PaidLeave
             && a.FirstDay <= day && a.LastDay >= day)
-            ? WorkRules.DailyMinutes
+            ? rules.For(day).DailyMinutes
             : 0;
+
+    /// <summary>An entry as the history keeps it, on the company clock.</summary>
+    internal static object Snapshot(TimeEntry entry) => new
+    {
+        entry.Kind, entry.TaskId, entry.Note,
+        Start = WorkCalendar.ToLocal(entry.StartedAt),
+        End = entry.EndedAt is { } ended ? WorkCalendar.ToLocal(ended) : (LocalDateTime?)null,
+    };
+
+    /// <summary>A history row for an admin's change to someone's time.</summary>
+    private static void Write(this AdminEdit edit, AppDbContext db, IClock clock, Guid person, Guid entry, string action, object? old, object? @new) =>
+        db.Record(clock, edit.Admin, "time", entry, action, old, @new, person, edit.Reason);
 
     private static Task<List<TimeEntry>> OverlappingAsync(AppDbContext db, Guid user, Interval range, CancellationToken cancel) =>
         db.TimeEntries.AsNoTracking()

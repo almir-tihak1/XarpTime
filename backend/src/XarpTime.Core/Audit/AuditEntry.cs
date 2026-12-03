@@ -6,6 +6,8 @@ namespace XarpTime.Core.Audit;
 /// <summary>One change in the history. The database refuses to change or delete these rows.</summary>
 public class AuditEntry
 {
+    public const int ReasonMax = 500;
+
     public long Id { get; init; }
 
     public Instant At { get; init; }

@@ -9,6 +9,7 @@ import { useToast } from '../../shell/useToast'
 import { companyClock, dateRange } from '../../time/time'
 import { MessagePage } from '../MessagePage'
 import { PageHeader } from '../PageHeader'
+import { EnterAbsence } from './EnterAbsence'
 import css from './RequestsPage.module.css'
 
 /** Admins decide on absence requests and cancellations. Every decision stays in the history. */
@@ -16,8 +17,16 @@ export function RequestsPage() {
   const { t } = useTranslation()
   const list = useQuery({ queryKey: absenceKeys.admin, queryFn: api.adminAbsences, refetchInterval: 60_000 })
   const [today] = useState(() => companyClock(Date.now()).date)
+  const [entering, setEntering] = useState(false)
 
-  const header = <PageHeader title={t('nav.requests')} intro={t('requests.intro')} />
+  const header = (
+    <PageHeader title={t('nav.requests')} intro={t('requests.intro')}>
+      <span className="spacer" />
+      <button type="button" className="btn" aria-expanded={entering} onClick={() => setEntering(!entering)}>
+        {entering ? t('requests.enter.close') : `+ ${t('requests.enter.open')}`}
+      </button>
+    </PageHeader>
+  )
   if (!list.data) {
     return (
       <>
@@ -32,6 +41,7 @@ export function RequestsPage() {
   return (
     <>
       {header}
+      {entering && <EnterAbsence onDone={() => setEntering(false)} />}
       <section className="card" aria-labelledby="open-title">
         <h2 id="open-title">{t('requests.open')}{list.data.open.length > 0 && <span className={css.count}>{list.data.open.length}</span>}</h2>
         {list.data.open.length === 0 ? <p className="empty">{t('requests.openEmpty')}</p> : (

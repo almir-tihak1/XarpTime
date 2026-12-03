@@ -29,6 +29,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
     public DbSet<AuditEntry> AuditLog => Set<AuditEntry>();
 
+    /// <summary>The working rules over time: hours a day, the monthly norm, vacation days for new people.</summary>
+    public DbSet<RuleSet> Rules => Set<RuleSet>();
+
     /// <summary>Keys that sign the session cookie. In the database, so a new version of the app does not sign everyone out.</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
@@ -45,6 +48,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             user.Property(u => u.Role).HasConversion<string>().HasMaxLength(20);
             user.Property(u => u.Language).HasMaxLength(2);
             user.Property(u => u.VacationDaysPerYear).HasPrecision(4, 1).HasDefaultValue(WorkRules.VacationDaysPerYear);
+            user.Property(u => u.Version).IsRowVersion();
+            user.Ignore(u => u.CountedFrom);
             user.HasIndex(u => u.Email).IsUnique();
             user.HasIndex(u => u.EntraObjectId).IsUnique();
             user.ToTable(t =>
@@ -191,6 +196,20 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             check.HasOne<User>().WithMany().HasForeignKey(c => c.IgnoredBy).OnDelete(DeleteBehavior.Restrict);
         });
 
+        model.Entity<RuleSet>(rules =>
+        {
+            rules.ToTable("settings", t =>
+            {
+                t.HasCheckConstraint("ck_settings_valid_from", "extract(day from valid_from) = 1");
+                t.HasCheckConstraint("ck_settings_daily", $"daily_minutes between 1 and {RuleSet.DailyMax}");
+                t.HasCheckConstraint("ck_settings_monthly", $"monthly_minutes between 1 and {RuleSet.MonthlyMax}");
+                t.HasCheckConstraint("ck_settings_vacation_days", "vacation_days between 0 and 60");
+            });
+            rules.HasKey(r => r.ValidFrom);
+            rules.Property(r => r.VacationDays).HasPrecision(4, 1);
+            rules.HasOne<User>().WithMany().HasForeignKey(r => r.CreatedBy).OnDelete(DeleteBehavior.Restrict);
+        });
+
         model.Entity<AuditEntry>(entry =>
         {
             entry.ToTable("audit_log");
@@ -198,7 +217,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entry.Property(e => e.Entity).HasMaxLength(40);
             entry.Property(e => e.EntityId).HasMaxLength(80);
             entry.Property(e => e.Action).HasMaxLength(40);
-            entry.Property(e => e.Reason).HasMaxLength(500);
+            entry.Property(e => e.Reason).HasMaxLength(AuditEntry.ReasonMax);
             entry.HasOne<User>().WithMany().HasForeignKey(e => e.ActorId).OnDelete(DeleteBehavior.Restrict);
             entry.HasOne<User>().WithMany().HasForeignKey(e => e.SubjectUserId).OnDelete(DeleteBehavior.Restrict);
             entry.HasIndex(e => new { e.Entity, e.EntityId });

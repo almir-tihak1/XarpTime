@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { ApiError, type AbsenceKind, type AbsenceStatus } from '../api/client'
-import i18n from '../i18n'
+import { formatNumber } from '../i18n/format'
 import { useToast } from '../shell/useToast'
 import { addDays, isWeekend } from '../time/time'
 
@@ -36,7 +36,7 @@ export const isActive = (status: AbsenceStatus) => status === 'pending' || statu
 
 /** 4, 0,5 or 12,5 in the person's language. */
 export const formatDays = (days: number) =>
-  days.toLocaleString(i18n.language === 'bs' ? 'bs-BA' : 'en-GB', { maximumFractionDigits: 1 })
+  formatNumber(days, { maximumFractionDigits: 1 })
 
 /** Monday to Friday from the first to the last day, both included. Half a day for a half day. */
 export function workdays(first: string, last: string, halfDay = false): number {
@@ -80,6 +80,7 @@ export function useAbsenceAction<T>(action: (value: T) => Promise<unknown>, done
     onSettled: () => {
       void queries.invalidateQueries({ queryKey: absenceKeys.all })
       void queries.invalidateQueries({ queryKey: ['time'] })
+      void queries.invalidateQueries({ queryKey: ['badges'] })
     },
   })
 }
