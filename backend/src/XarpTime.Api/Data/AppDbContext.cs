@@ -1,14 +1,27 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using XarpTime.Core.Audit;
+using XarpTime.Core.Tasks;
 using XarpTime.Core.Users;
 
 namespace XarpTime.Api.Data;
 
-public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<User> Users => Set<User>();
 
+    public DbSet<WorkTask> Tasks => Set<WorkTask>();
+
+    public DbSet<AuditEntry> AuditLog => Set<AuditEntry>();
+
+    /// <summary>Keys that sign the session cookie. In the database, so a new version of the app does not sign everyone out.</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
+        model.HasPostgresExtension("pg_trgm");
+        model.HasPostgresExtension("unaccent");
+
         model.Entity<User>(user =>
         {
             user.Property(u => u.Email).HasMaxLength(254);
@@ -24,6 +37,45 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 t.HasCheckConstraint("ck_users_language", "language in ('bs', 'en')");
                 t.HasCheckConstraint("ck_users_employment", "employed_to is null or employed_to >= employed_from");
             });
+        });
+
+        model.Entity<WorkTask>(task =>
+        {
+            task.ToTable("tasks", t =>
+            {
+                t.HasCheckConstraint("ck_tasks_name", "length(btrim(name)) > 0");
+                // A dash or a space in a number would break paths like 100-12345-111.
+                t.HasCheckConstraint("ck_tasks_number", "number is null or number ~ '^[^\\s-]+$'");
+                t.HasCheckConstraint("ck_tasks_not_own_parent", "parent_id is null or parent_id <> id");
+            });
+            task.Property(t => t.Id).UseIdentityAlwaysColumn();
+            task.Property(t => t.Name).HasMaxLength(WorkTask.NameMax);
+            task.Property(t => t.Number).HasMaxLength(WorkTask.NumberMax);
+            task.Property(t => t.SourceKey).HasMaxLength(200);
+            task.Property(t => t.Version).IsRowVersion();
+            task.HasOne<WorkTask>().WithMany().HasForeignKey(t => t.ParentId).OnDelete(DeleteBehavior.Restrict);
+            task.HasOne<User>().WithMany().HasForeignKey(t => t.CreatedBy).OnDelete(DeleteBehavior.Restrict);
+            task.HasIndex(t => t.ParentId);
+            task.HasIndex(t => new { t.ParentId, t.Number }).IsUnique().HasFilter("number is not null");
+            task.HasIndex(t => t.TimrId).IsUnique();
+            task.HasIndex(t => t.SourceKey).IsUnique();
+            task.HasIndex(t => t.SearchText).HasMethod("gin").HasOperators("gin_trgm_ops");
+            task.HasIndex(t => t.NumberPath).HasOperators("text_pattern_ops");
+            task.HasIndex(t => t.NeedsReview).HasFilter("needs_review");
+        });
+
+        model.Entity<AuditEntry>(entry =>
+        {
+            entry.ToTable("audit_log");
+            entry.Property(e => e.Id).UseIdentityAlwaysColumn();
+            entry.Property(e => e.Entity).HasMaxLength(40);
+            entry.Property(e => e.EntityId).HasMaxLength(80);
+            entry.Property(e => e.Action).HasMaxLength(40);
+            entry.Property(e => e.Reason).HasMaxLength(500);
+            entry.HasOne<User>().WithMany().HasForeignKey(e => e.ActorId).OnDelete(DeleteBehavior.Restrict);
+            entry.HasOne<User>().WithMany().HasForeignKey(e => e.SubjectUserId).OnDelete(DeleteBehavior.Restrict);
+            entry.HasIndex(e => new { e.Entity, e.EntityId });
+            entry.HasIndex(e => e.At);
         });
     }
 }

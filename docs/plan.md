@@ -155,8 +155,8 @@ Procjena je gruba, za jednu osobu puno radno vrijeme.
 | # | Faza | Gotovo kad | Sedmica | Stanje |
 |---|---|---|---|---|
 | 0 | **Temelj:** git, projekti, Docker baza, testovi, razvojna prijava, izgled i meni, bs/en | aplikacija se pokreće, testovi prolaze | 1 | gotovo |
-| 1 | **Zadaci:** uvoz, pretraga, stranica Tasks | 100.000 zadataka u bazi, pretraga ispod 300 ms | 1 | sljedeća |
-| 2 | **Radno vrijeme:** tajmer, pauze, unosi, sedmica | isti dan rada na dva uređaja daje isto stanje | 2,5 | |
+| 1 | **Zadaci:** uvoz, pretraga, stranica Tasks | 100.000 zadataka u bazi, pretraga ispod 300 ms | 1 | gotovo |
+| 2 | **Radno vrijeme:** tajmer, pauze, unosi, sedmica | isti dan rada na dva uređaja daje isto stanje | 2,5 | sljedeća |
 | 3 | **Odsustva:** zahtjevi, odobravanje, kalendar, stanje dana | prolazi cijeli tok zahtjeva | 1,5 | |
 | 4 | **Obračun:** račun sati, zaključavanje, dani bez unosa | svi kontrolni primjeri prolaze | 1,5 | |
 | 5 | **Validacije i izvještaji** (bez PDF-a) | brojevi se slažu s unosima | 1,5 | |

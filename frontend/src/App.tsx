@@ -6,8 +6,9 @@ import { isLanguage } from './i18n'
 import { ComingSoonPage } from './pages/ComingSoonPage'
 import { LoginPage } from './pages/LoginPage'
 import { MessagePage } from './pages/MessagePage'
-import { pages } from './shell/navigation'
+import { pages, type Page } from './shell/navigation'
 import { Shell } from './shell/Shell'
+import { TasksPage } from './pages/tasks/TasksPage'
 
 export function App() {
   const { t, i18n } = useTranslation()
@@ -31,11 +32,19 @@ export function App() {
           <Route
             key={page.id}
             path={page.id}
-            element={page.adminOnly && me.role !== 'admin' ? <MessagePage text={t('error.notAllowed')} /> : <ComingSoonPage page={page} />}
+            element={page.adminOnly && me.role !== 'admin' ? <MessagePage text={t('error.notAllowed')} /> : <PageFor page={page} />}
           />
         ))}
         <Route path="*" element={<MessagePage text={t('error.notFound')} />} />
       </Route>
     </Routes>
   )
+}
+
+/** The pages that are built so far. The rest say in which phase they come. */
+function PageFor({ page }: { page: Page }) {
+  switch (page.id) {
+    case 'tasks': return <TasksPage />
+    default: return <ComingSoonPage page={page} />
+  }
 }

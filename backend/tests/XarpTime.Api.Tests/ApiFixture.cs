@@ -1,9 +1,11 @@
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
+using NodaTime.Serialization.SystemTextJson;
 using Testcontainers.PostgreSql;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
@@ -14,6 +16,9 @@ namespace XarpTime.Api.Tests;
 /// <summary>The app against a real PostgreSQL in Docker, started once for all tests.</summary>
 public sealed class ApiFixture : IAsyncLifetime
 {
+    /// <summary>Reads API answers the way the React app does.</summary>
+    public static readonly JsonSerializerOptions Json = CreateJson();
+
     private readonly PostgreSqlContainer database = new PostgreSqlBuilder("postgres:18.6").Build();
 
     public WebApplicationFactory<Program> Development { get; private set; } = null!;
@@ -79,6 +84,32 @@ public sealed class ApiFixture : IAsyncLifetime
     {
         using var scope = Development.Services.CreateScope();
         await work(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    }
+
+    /// <summary>An empty database of its own, for work that would get in the way of the other tests.</summary>
+    public async Task<AppDbContext> FreshDatabaseAsync()
+    {
+        var name = $"fresh_{Guid.NewGuid():n}";
+        await using (var connection = new Npgsql.NpgsqlConnection(database.GetConnectionString()))
+        {
+            await connection.OpenAsync();
+            await using var create = new Npgsql.NpgsqlCommand($"create database {name}", connection);
+            await create.ExecuteNonQueryAsync();
+        }
+        var connectionString = new Npgsql.NpgsqlConnectionStringBuilder(database.GetConnectionString()) { Database = name }.ConnectionString;
+        var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseNpgsql(connectionString, npgsql => npgsql.UseNodaTime())
+            .UseSnakeCaseNamingConvention()
+            .Options);
+        await db.Database.MigrateAsync();
+        return db;
+    }
+
+    private static JsonSerializerOptions CreateJson()
+    {
+        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web).ConfigureForNodaTime(DateTimeZoneProviders.Tzdb);
+        json.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+        return json;
     }
 
     private WebApplicationFactory<Program> CreateApp(string environment) =>

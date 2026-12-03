@@ -8,6 +8,7 @@ import { LanguageSwitch } from './LanguageSwitch'
 import { Logo } from './Logo'
 import { groups, pagesFor } from './navigation'
 import css from './Shell.module.css'
+import { ToastProvider } from './Toast'
 
 export function Shell({ me }: { me: Me }) {
   const { t } = useTranslation()
@@ -69,7 +70,9 @@ export function Shell({ me }: { me: Me }) {
         </div>
       </aside>
       <main className={css.main}>
-        <Outlet />
+        <ToastProvider>
+          <Outlet />
+        </ToastProvider>
       </main>
     </div>
   )

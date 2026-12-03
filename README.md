@@ -1,14 +1,14 @@
 # Xarp Tec Time
 
-Interni alat za radno vrijeme, odmor i prekovremene. Backend je .NET 10, frontend React, baza PostgreSQL.
+Internal tool for working hours, vacation and extra hours. Backend .NET 10, frontend React, database PostgreSQL.
 
-## Šta treba
+## What you need
 
 .NET SDK 10, Node 24, Docker Desktop.
 
-## Pokretanje
+## Running it
 
-Iz glavnog foldera, svaka naredba u svom terminalu:
+From the main folder, each command in its own terminal:
 
 ```bash
 docker compose up -d --wait
@@ -26,31 +26,42 @@ npm --prefix frontend install
 npm --prefix frontend run dev
 ```
 
-Otvori http://localhost:5180 i izaberi **Dev Admin** ili **Dev Zaposleni**. Baza se sama napravi pri prvom pokretanju.
+Open http://localhost:5180 and choose **Dev Admin** or **Dev Zaposleni**. The database is created on the first start.
 
-## Testovi
+## Importing the tasks from Timr
 
-| Šta | Naredba |
+The task list comes from the prototype's `tasks.js` (the Timr export). Stop the API first, then:
+
+```bash
+dotnet run --project backend/src/XarpTime.Api --launch-profile http -- import-tasks "C:\Users\...\Xarp Tec Time 1\tasks.js"
+```
+
+It can be run again with a newer export: tasks are matched by their Timr id, renamed tasks are updated, and tasks missing from the export are switched off (never deleted). About 100,000 tasks take under a minute.
+
+## Tests
+
+| What | Command |
 |---|---|
-| Backend (treba Docker) | `dotnet test backend/XarpTime.slnx` |
+| Backend (needs Docker) | `dotnet test backend/XarpTime.slnx` |
 | Frontend | `npm --prefix frontend test` |
-| Glavni tokovi u browseru (treba Edge i baza) | `cd frontend` pa `npx playwright test` |
+| Main flows in the browser (needs Edge and the database) | `cd frontend`, then `npx playwright test` |
 
-## Česti poslovi
+## Common jobs
 
-- **Promjena u bazi:** iz foldera `backend`: `dotnet ef migrations add Ime --project src/XarpTime.Api -o Data/Migrations`
-- **Promjena u API-ju:** dok API radi: `npm --prefix frontend run api:types`
-- **Nova poruka u aplikaciji:** dodaj je u `frontend/src/i18n/en.ts` i `bs.ts`. Ako zaboraviš jedan jezik, build ne prolazi.
+- **Database change:** from the `backend` folder: `dotnet ef migrations add Name --project src/XarpTime.Api -o Data/Migrations`
+- **API change:** while the API runs: `npm --prefix frontend run api:types`
+- **New text in the app:** add it to `frontend/src/i18n/en.ts` and `bs.ts`. If one language is missing, the build fails.
 
-## Gdje je šta
+## Where things are
 
-| Folder | Sadržaj |
+| Folder | Contents |
 |---|---|
-| `backend/src/XarpTime.Core` | pravila i proračuni, bez baze |
-| `backend/src/XarpTime.Api` | API, prijava, baza |
-| `frontend/src` | React aplikacija |
-| `docs/plan.md` | dogovorena pravila i plan po fazama |
+| `backend/src/XarpTime.Core` | rules and calculations, no database |
+| `backend/src/XarpTime.Api` | API, sign-in, database |
+| `frontend/src` | React app |
+| `docs/plan.md` | agreed rules and the plan by phase |
+| `docs/baza.md` | database tables |
 
-**Prototip** (stara aplikacija, uzor za izgled i pravila) je u posebnom folderu `Desktop\Xarp Tec Time 1` i ostaje netaknut. Njegov `tasks.js` sadrži stvarne naloge i nikad ne ide u git. Sačuvaj kopiju.
+**The prototype** (the old app, the model for look and rules) is in the separate folder `Desktop\Xarp Tec Time 1` and stays untouched. Its `tasks.js` contains real orders and never goes into git. Keep a copy.
 
-Prijava bez lozinke postoji samo u razvoju. Prije objave je mijenja Microsoft prijava (faza 7).
+Sign-in without a password exists only in development. Microsoft sign-in replaces it before release (phase 7).

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
@@ -9,11 +10,12 @@ using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
 using XarpTime.Api.Features.Account;
 using XarpTime.Api.Features.Admin;
+using XarpTime.Api.Features.Tasks;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddDbContext<AppDbContext>((services, options) => options
-    .UseNpgsql(services.GetRequiredService<IConfiguration>().GetConnectionString("Database"), npgsql => npgsql.UseNodaTime())
+    .UseNpgsql(Database.ConnectionString(services.GetRequiredService<IConfiguration>()), npgsql => npgsql.UseNodaTime())
     .UseSnakeCaseNamingConvention());
 builder.Services.AddSingleton<IClock>(SystemClock.Instance);
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -23,10 +25,23 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
 });
 builder.Services.AddSessionAuth(builder.Environment);
+builder.Services.AddDataProtection().SetApplicationName("XarpTime").PersistKeysToDbContext<AppDbContext>();
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi(options => options.DescribeNodaTime());
 
 var app = builder.Build();
+
+if (args is ["import-tasks", var file])
+{
+    // One-time import of the Timr export: dotnet run --project backend/src/XarpTime.Api --launch-profile http -- import-tasks <path to tasks.js>
+    if (app.Environment.IsDevelopment()) await DevSeed.RunAsync(app.Services);
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    var started = System.Diagnostics.Stopwatch.StartNew();
+    var report = await TaskImport.RunAsync(db, TaskImport.Read(await File.ReadAllTextAsync(file)), SystemClock.Instance.GetCurrentInstant(), CancellationToken.None);
+    Console.WriteLine($"Tasks: {report.Added} added, {report.Updated} updated, {report.SwitchedOff} switched off, in {started.Elapsed.TotalSeconds:0.0} s. {await db.Tasks.CountAsync()} in the database.");
+    return;
+}
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
@@ -39,6 +54,8 @@ app.UseAuthorization();
 app.MapGet("/health", Health).AllowAnonymous().WithTags("Health");
 app.MapAccount(app.Environment);
 app.MapUserAdmin();
+app.MapTasks();
+app.MapTaskAdmin();
 if (app.Environment.IsDevelopment()) app.MapOpenApi().AllowAnonymous();
 
 // Unknown API addresses are 404. Everything else is a page of the React app.
