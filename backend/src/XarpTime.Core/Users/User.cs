@@ -34,5 +34,8 @@ public class User
 
     public string Language { get; set; } = DefaultLanguage;
 
+    /// <summary>Vacation days added on 1 January of every year. Changing it does not change earlier years.</summary>
+    public decimal VacationDaysPerYear { get; set; } = XarpTime.Core.Time.WorkRules.VacationDaysPerYear;
+
     public Instant CreatedAt { get; init; }
 }

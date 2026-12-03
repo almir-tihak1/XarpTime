@@ -8,6 +8,7 @@ using NodaTime.Serialization.SystemTextJson;
 using XarpTime.Api;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
+using XarpTime.Api.Features.Absences;
 using XarpTime.Api.Features.Account;
 using XarpTime.Api.Features.Admin;
 using XarpTime.Api.Features.Tasks;
@@ -58,6 +59,8 @@ app.MapUserAdmin();
 app.MapTasks();
 app.MapTaskAdmin();
 app.MapTime();
+app.MapAbsences();
+app.MapAbsenceAdmin();
 if (app.Environment.IsDevelopment()) app.MapOpenApi().AllowAnonymous();
 
 // Unknown API addresses are 404. Everything else is a page of the React app.

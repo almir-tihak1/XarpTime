@@ -99,3 +99,32 @@ export const shortWeekday = (date: string) => `${format(date, { weekday: 'short'
 export const shortDate = (date: string) => format(date, { day: 'numeric', month: i18n.language === 'bs' ? 'numeric' : 'short' })
 
 export const monthName = (date: string) => format(date, { month: 'long' })
+
+/** December 2026 */
+export const monthTitle = (date: string) => format(date, { month: 'long', year: 'numeric' })
+
+/** 3. 12. 2026 or 3 Dec 2026 */
+export const dateWithYear = (date: string) =>
+  format(date, { day: 'numeric', month: i18n.language === 'bs' ? 'numeric' : 'short', year: 'numeric' })
+
+/** 21. 12. – 24. 12. 2026, or one date. */
+export function dateRange(first: string, last: string): string {
+  if (first === last) return dateWithYear(first)
+  return first.slice(0, 4) === last.slice(0, 4) ? `${shortDate(first)} – ${dateWithYear(last)}` : `${dateWithYear(first)} – ${dateWithYear(last)}`
+}
+
+/** The first day of the month the date is in. */
+export const monthStart = (date: string) => `${date.slice(0, 7)}-01`
+
+/** The first day of the month <c>months</c> later (or earlier). */
+export function addMonths(date: string, months: number): string {
+  const [year, month] = date.split('-').map(Number)
+  const index = year * 12 + (month - 1) + months
+  return `${Math.floor(index / 12)}-${pad((index % 12) + 1)}-01`
+}
+
+/** The last day of the month the date is in. */
+export const monthEnd = (date: string) => addDays(addMonths(monthStart(date), 1), -1)
+
+/** Th, F: the first letters of the weekday. */
+export const weekdayInitial = (date: string) => format(date, { weekday: 'narrow' })

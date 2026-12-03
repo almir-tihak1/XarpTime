@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { statusPill } from '../../absences/absences'
 import { api, type EntryView, type TaskHit } from '../../api/client'
 import { useToast } from '../../shell/useToast'
 import { taskColor, taskTitle } from '../../tasks/taskView'
@@ -62,6 +63,7 @@ export function Week({ now, running, pick }: { now: number; running: boolean; pi
       <div className={css.days} style={{ gridTemplateColumns: `repeat(${Math.max(days.length, 5)}, minmax(0, 1fr))` }}>
         {days.map((d) => {
           const full = d.target > 0 && d.worked >= d.target
+          const absence = isWeekend(d.date) ? undefined : view.data?.absences.find((a) => a.firstDay <= d.date && a.lastDay >= d.date)
           return (
             <button
               key={d.date} type="button" aria-pressed={d.date === day} onClick={() => setDay(d.date)}
@@ -70,7 +72,11 @@ export function Week({ now, running, pick }: { now: number; running: boolean; pi
               <span className={css.weekday}>{shortWeekday(d.date)}{d.date === today && <span className={css.todayWord}> · {t('hours.today')}</span>}</span>
               <b>{d.worked ? hm(d.worked) : '—'}</b>
               <span className={css.bar}><i style={{ width: `${d.target ? Math.min(100, (d.worked / d.target) * 100) : d.worked ? 100 : 0}%`, background: full ? 'var(--brand)' : undefined }} /></span>
-              <span className={css.of}>{d.target ? t('hours.of', { target: hm(d.target) }) : ' '}</span>
+              {absence ? (
+                <span className={`pill ${statusPill(absence.status)} ${css.absence}`} title={t(`absence.status.${absence.status}`)}>
+                  {t(`absence.kind.${absence.kind}`)}{absence.halfDay && ` ${t('absence.half')}`}
+                </span>
+              ) : <span className={css.of}>{d.target ? t('hours.of', { target: hm(d.target) }) : ' '}</span>}
             </button>
           )
         })}

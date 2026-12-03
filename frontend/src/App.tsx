@@ -9,7 +9,9 @@ import { MessagePage } from './pages/MessagePage'
 import { pages, type Page } from './shell/navigation'
 import { Shell } from './shell/Shell'
 import { HoursPage } from './pages/hours/HoursPage'
+import { RequestsPage } from './pages/requests/RequestsPage'
 import { TasksPage } from './pages/tasks/TasksPage'
+import { VacationPage } from './pages/vacation/VacationPage'
 
 export function App() {
   const { t, i18n } = useTranslation()
@@ -46,6 +48,8 @@ export function App() {
 function PageFor({ page }: { page: Page }) {
   switch (page.id) {
     case 'hours': return <HoursPage />
+    case 'vacation': return <VacationPage />
+    case 'requests': return <RequestsPage />
     case 'tasks': return <TasksPage />
     default: return <ComingSoonPage page={page} />
   }

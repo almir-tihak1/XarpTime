@@ -22,6 +22,19 @@ export type StartRequest = Schemas['StartRequest']
 export type RunningChange = Schemas['RunningChange']
 export type NewEntryRequest = Schemas['NewEntryRequest']
 export type EntryChange = Schemas['EntryChange']
+export type AbsenceKind = Schemas['AbsenceKind']
+export type AbsenceStatus = Schemas['AbsenceStatus']
+export type AbsenceView = Schemas['AbsenceView']
+export type AbsenceRequest = Schemas['AbsenceRequest']
+export type DaysBalance = Schemas['DaysBalance']
+export type MyAbsences = Schemas['MyAbsences']
+export type TeamCalendar = Schemas['TeamCalendar']
+export type TeamPerson = Schemas['TeamPerson']
+export type TeamAbsence = Schemas['TeamAbsence']
+export type AdminAbsence = Schemas['AdminAbsence']
+export type AdminAbsences = Schemas['AdminAbsences']
+/** What an admin does with a request: approve or reject it, cancel an approved absence, or refuse a cancellation. */
+export type AbsenceDecisionKind = 'approve' | 'reject' | 'cancel' | 'keep'
 
 export class ApiError extends Error {
   readonly status: number
@@ -107,4 +120,12 @@ export const api = {
   addEntry: (entry: NewEntryRequest) => request<EntryView>('POST', '/time/entries', entry),
   changeEntry: (id: string, change: EntryChange) => request<EntryView>('PUT', `/time/entries/${id}`, change),
   deleteEntry: (id: string) => request<void>('DELETE', `/time/entries/${id}`),
+
+  myAbsences: () => request<MyAbsences>('GET', '/absences/mine'),
+  team: (from: string, to: string) => request<TeamCalendar>('GET', `/absences/team${query({ from, to })}`),
+  requestAbsence: (absence: AbsenceRequest) => request<AbsenceView>('POST', '/absences', absence),
+  cancelAbsence: (id: string, version: number) => request<AbsenceView>('POST', `/absences/${id}/cancel`, { version, reason: null }),
+  adminAbsences: () => request<AdminAbsences>('GET', '/admin/absences'),
+  decideAbsence: (id: string, decision: AbsenceDecisionKind, version: number, reason?: string | null) =>
+    request<AbsenceView>('POST', `/admin/absences/${id}/${decision}`, { version, reason: reason || null }),
 }

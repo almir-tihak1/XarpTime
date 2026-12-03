@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using XarpTime.Core.Absences;
 using XarpTime.Core.Audit;
+using XarpTime.Core.Balances;
 using XarpTime.Core.Tasks;
 using XarpTime.Core.Time;
 using XarpTime.Core.Users;
@@ -14,6 +16,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<WorkTask> Tasks => Set<WorkTask>();
 
     public DbSet<TimeEntry> TimeEntries => Set<TimeEntry>();
+
+    public DbSet<Absence> Absences => Set<Absence>();
+
+    public DbSet<BalanceEntry> BalanceEntries => Set<BalanceEntry>();
 
     public DbSet<AuditEntry> AuditLog => Set<AuditEntry>();
 
@@ -32,6 +38,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             user.Property(u => u.DisplayName).HasMaxLength(120);
             user.Property(u => u.Role).HasConversion<string>().HasMaxLength(20);
             user.Property(u => u.Language).HasMaxLength(2);
+            user.Property(u => u.VacationDaysPerYear).HasPrecision(4, 1).HasDefaultValue(WorkRules.VacationDaysPerYear);
             user.HasIndex(u => u.Email).IsUnique();
             user.HasIndex(u => u.EntraObjectId).IsUnique();
             user.ToTable(t =>
@@ -40,6 +47,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
                 t.HasCheckConstraint("ck_users_role", "role in ('Employee', 'Admin')");
                 t.HasCheckConstraint("ck_users_language", "language in ('bs', 'en')");
                 t.HasCheckConstraint("ck_users_employment", "employed_to is null or employed_to >= employed_from");
+                t.HasCheckConstraint("ck_users_vacation_days", "vacation_days_per_year between 0 and 60");
             });
         });
 
@@ -87,6 +95,52 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entry.HasIndex(e => new { e.UserId, e.StartedAt });
             entry.HasIndex(e => e.TaskId);
             // Nothing overlaps per person: an exclusion constraint in the migration (EF cannot describe it).
+        });
+
+        model.Entity<Absence>(absence =>
+        {
+            absence.ToTable("absences", t =>
+            {
+                t.HasCheckConstraint("ck_absences_kind", "kind in ('Vacation', 'Sick', 'PaidLeave', 'UnpaidLeave')");
+                t.HasCheckConstraint("ck_absences_status", "status in ('Pending', 'Approved', 'Rejected', 'Withdrawn', 'CancelRequested', 'Cancelled')");
+                t.HasCheckConstraint("ck_absences_days", "last_day >= first_day");
+                t.HasCheckConstraint("ck_absences_half_day", "not half_day or (kind = 'Vacation' and first_day = last_day)");
+            });
+            absence.Property(a => a.Kind).HasConversion<string>().HasMaxLength(20);
+            absence.Property(a => a.Status).HasConversion<string>().HasMaxLength(20);
+            absence.Property(a => a.Note).HasMaxLength(Absence.NoteMax);
+            absence.Property(a => a.DecisionNote).HasMaxLength(Absence.NoteMax);
+            absence.Property(a => a.Version).IsRowVersion();
+            absence.Ignore(a => a.IsActive);
+            absence.Ignore(a => a.IsApproved);
+            absence.Ignore(a => a.Days);
+            absence.HasOne<User>().WithMany().HasForeignKey(a => a.UserId).OnDelete(DeleteBehavior.Restrict);
+            absence.HasOne<User>().WithMany().HasForeignKey(a => a.DecidedBy).OnDelete(DeleteBehavior.Restrict);
+            absence.HasIndex(a => new { a.UserId, a.FirstDay });
+            absence.HasIndex(a => a.Status).HasFilter("status in ('Pending', 'CancelRequested')");
+            // Active absences of one person never overlap: an exclusion constraint in the migration.
+        });
+
+        model.Entity<BalanceEntry>(entry =>
+        {
+            entry.ToTable("balance_entries", t =>
+            {
+                t.HasCheckConstraint("ck_balance_entries_account", "account in ('Days', 'Minutes')");
+                t.HasCheckConstraint("ck_balance_entries_kind", "kind in ('Opening', 'Yearly', 'Vacation', 'Month', 'Correction')");
+            });
+            entry.Property(e => e.Id).UseIdentityAlwaysColumn();
+            entry.Property(e => e.Account).HasConversion<string>().HasMaxLength(10);
+            entry.Property(e => e.Kind).HasConversion<string>().HasMaxLength(20);
+            entry.Property(e => e.Amount).HasPrecision(9, 2);
+            entry.Property(e => e.Note).HasMaxLength(500);
+            entry.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
+            entry.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedBy).OnDelete(DeleteBehavior.Restrict);
+            entry.HasOne<Absence>().WithMany().HasForeignKey(e => e.AbsenceId).OnDelete(DeleteBehavior.Restrict);
+            entry.HasIndex(e => new { e.UserId, e.Account, e.Date });
+            entry.HasIndex(e => e.AbsenceId);
+            // The yearly days are added once per person and year, even when two requests ask at the same moment.
+            entry.HasIndex(e => new { e.UserId, e.Account, e.Date }, "ux_balance_entries_yearly").IsUnique().HasFilter("kind = 'Yearly'")
+                .HasDatabaseName("ux_balance_entries_yearly");
         });
 
         model.Entity<AuditEntry>(entry =>

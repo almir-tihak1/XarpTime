@@ -50,6 +50,94 @@ namespace XarpTime.Api.Data.Migrations
                     b.ToTable("data_protection_keys", (string)null);
                 });
 
+            modelBuilder.Entity("XarpTime.Core.Absences.Absence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Instant?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("decision_note");
+
+                    b.Property<LocalDate>("FirstDay")
+                        .HasColumnType("date")
+                        .HasColumnName("first_day");
+
+                    b.Property<bool>("HalfDay")
+                        .HasColumnType("boolean")
+                        .HasColumnName("half_day");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<LocalDate>("LastDay")
+                        .HasColumnType("date")
+                        .HasColumnName("last_day");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<Instant>("RequestedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("requested_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id")
+                        .HasName("pk_absences");
+
+                    b.HasIndex("DecidedBy")
+                        .HasDatabaseName("ix_absences_decided_by");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_absences_status")
+                        .HasFilter("status in ('Pending', 'CancelRequested')");
+
+                    b.HasIndex("UserId", "FirstDay")
+                        .HasDatabaseName("ix_absences_user_id_first_day");
+
+                    b.ToTable("absences", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_absences_days", "last_day >= first_day");
+
+                            t.HasCheckConstraint("ck_absences_half_day", "not half_day or (kind = 'Vacation' and first_day = last_day)");
+
+                            t.HasCheckConstraint("ck_absences_kind", "kind in ('Vacation', 'Sick', 'PaidLeave', 'UnpaidLeave')");
+
+                            t.HasCheckConstraint("ck_absences_status", "status in ('Pending', 'Approved', 'Rejected', 'Withdrawn', 'CancelRequested', 'Cancelled')");
+                        });
+                });
+
             modelBuilder.Entity("XarpTime.Core.Audit.AuditEntry", b =>
                 {
                     b.Property<long>("Id")
@@ -118,6 +206,82 @@ namespace XarpTime.Api.Data.Migrations
                         .HasDatabaseName("ix_audit_log_entity_entity_id");
 
                     b.ToTable("audit_log", (string)null);
+                });
+
+            modelBuilder.Entity("XarpTime.Core.Balances.BalanceEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(b.Property<long>("Id"));
+
+                    b.Property<Guid?>("AbsenceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("absence_id");
+
+                    b.Property<string>("Account")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("account");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("numeric(9,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<Instant>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<LocalDate>("Date")
+                        .HasColumnType("date")
+                        .HasColumnName("date");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_balance_entries");
+
+                    b.HasIndex("AbsenceId")
+                        .HasDatabaseName("ix_balance_entries_absence_id");
+
+                    b.HasIndex("CreatedBy")
+                        .HasDatabaseName("ix_balance_entries_created_by");
+
+                    b.HasIndex("UserId", "Account", "Date")
+                        .HasDatabaseName("ix_balance_entries_user_id_account_date");
+
+                    b.HasIndex(new[] { "UserId", "Account", "Date" }, "ux_balance_entries_yearly")
+                        .IsUnique()
+                        .HasDatabaseName("ux_balance_entries_yearly")
+                        .HasFilter("kind = 'Yearly'");
+
+                    b.ToTable("balance_entries", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_balance_entries_account", "account in ('Days', 'Minutes')");
+
+                            t.HasCheckConstraint("ck_balance_entries_kind", "kind in ('Opening', 'Yearly', 'Vacation', 'Month', 'Correction')");
+                        });
                 });
 
             modelBuilder.Entity("XarpTime.Core.Tasks.WorkTask", b =>
@@ -377,6 +541,13 @@ namespace XarpTime.Api.Data.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("role");
 
+                    b.Property<decimal>("VacationDaysPerYear")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(4, 1)
+                        .HasColumnType("numeric(4,1)")
+                        .HasDefaultValue(25m)
+                        .HasColumnName("vacation_days_per_year");
+
                     b.HasKey("Id")
                         .HasName("pk_users");
 
@@ -397,7 +568,25 @@ namespace XarpTime.Api.Data.Migrations
                             t.HasCheckConstraint("ck_users_language", "language in ('bs', 'en')");
 
                             t.HasCheckConstraint("ck_users_role", "role in ('Employee', 'Admin')");
+
+                            t.HasCheckConstraint("ck_users_vacation_days", "vacation_days_per_year between 0 and 60");
                         });
+                });
+
+            modelBuilder.Entity("XarpTime.Core.Absences.Absence", b =>
+                {
+                    b.HasOne("XarpTime.Core.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("DecidedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_absences_users_decided_by");
+
+                    b.HasOne("XarpTime.Core.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_absences_users_user_id");
                 });
 
             modelBuilder.Entity("XarpTime.Core.Audit.AuditEntry", b =>
@@ -414,6 +603,28 @@ namespace XarpTime.Api.Data.Migrations
                         .HasForeignKey("SubjectUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_audit_log_users_subject_user_id");
+                });
+
+            modelBuilder.Entity("XarpTime.Core.Balances.BalanceEntry", b =>
+                {
+                    b.HasOne("XarpTime.Core.Absences.Absence", null)
+                        .WithMany()
+                        .HasForeignKey("AbsenceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_balance_entries_absences_absence_id");
+
+                    b.HasOne("XarpTime.Core.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_balance_entries_users_created_by");
+
+                    b.HasOne("XarpTime.Core.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_balance_entries_users_user_id");
                 });
 
             modelBuilder.Entity("XarpTime.Core.Tasks.WorkTask", b =>

@@ -6,7 +6,9 @@ using NodaTime.Text;
 using Npgsql;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
+using XarpTime.Api.Features.Absences;
 using XarpTime.Api.Features.Tasks;
+using XarpTime.Core.Absences;
 using XarpTime.Core.Tasks;
 using XarpTime.Core.Time;
 
@@ -28,7 +30,8 @@ public record TimerState(EntryView? Running, EntryView? Break, LocalDate Today, 
 
 public record DayTotal(LocalDate Date, int Worked, int Target);
 
-public record EntriesView(List<DayTotal> Days, List<EntryView> Entries);
+/// <summary>Entries and day totals, and the absences (waiting or approved) in the same days.</summary>
+public record EntriesView(List<DayTotal> Days, List<EntryView> Entries, List<AbsenceView> Absences);
 
 /// <summary>Without <paramref name="Start"/>, from now. Without a task, one is chosen while the timer runs.</summary>
 public record StartRequest(long? TaskId, string? Note, LocalDateTime? Start);
@@ -90,7 +93,12 @@ public static class TimeEndpoints
         var entries = await OverlappingAsync(db, principal.UserId(), WorkCalendar.BoundsOf(first.Value, last.Value), cancel);
         var days = WorkTime.MinutesByDay(entries, first.Value, last.Value, now)
             .Select(day => new DayTotal(day.Key, day.Value, Target(day.Key))).ToList();
-        return TypedResults.Ok(new EntriesView(days, await ToViewsAsync(db, entries, now, cancel)));
+        var user = principal.UserId();
+        var absences = await db.Absences.AsNoTracking()
+            .Where(a => a.UserId == user && a.FirstDay <= last.Value && a.LastDay >= first.Value
+                && (a.Status == AbsenceStatus.Pending || a.Status == AbsenceStatus.Approved || a.Status == AbsenceStatus.CancelRequested))
+            .OrderBy(a => a.FirstDay).ToListAsync(cancel);
+        return TypedResults.Ok(new EntriesView(days, await ToViewsAsync(db, entries, now, cancel), await AbsenceEndpoints.ToViewsAsync(db, absences, cancel)));
     }
 
     /// <summary>The tasks the person worked on last, newest first, that can still be booked.</summary>

@@ -2,11 +2,12 @@ using NodaTime;
 
 namespace XarpTime.Core.Time;
 
-/// <summary>The agreed norm until settings exist: 7.5 hours a working day and 150 hours a month.</summary>
+/// <summary>The agreed rules until settings exist: 7.5 hours a working day, 150 hours a month, 25 vacation days a year.</summary>
 public static class WorkRules
 {
     public const int DailyMinutes = 450;
     public const int MonthlyMinutes = 9000;
+    public const decimal VacationDaysPerYear = 25;
 }
 
 /// <summary>Adds up working time. Breaks never count. Work over midnight counts on each day for its own part.</summary>
