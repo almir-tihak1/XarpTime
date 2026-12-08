@@ -241,6 +241,6 @@ public static class ReportEndpoints
         return (await TaskTree.ToHitsAsync(db, tasks, cancel)).ToDictionary(h => h.Id);
     }
 
-    /// <summary>The main task the task is under, such as Acme GmbH; a main task itself.</summary>
+    /// <summary>The main task the task is under, such as a client; a main task itself.</summary>
     private static string TopOf(TaskHit task) => task.Path.Length == 0 ? task.Name : task.Path.Split(" › ")[0];
 }

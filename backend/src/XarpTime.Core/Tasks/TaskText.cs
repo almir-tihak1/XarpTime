@@ -29,7 +29,7 @@ public static partial class TaskText
     /// <summary>A task number path or the start of one: 100-12345-111, 100-, 100-123.</summary>
     public static bool IsNumberPath(string query) => NumberPathPattern().IsMatch(query);
 
-    /// <summary>Three or more digits: could be an Acme order number that is not in the list yet.</summary>
+    /// <summary>Three or more digits: could be an order number that is not in the list yet.</summary>
     public static bool IsOrderNumber(string query) => OrderNumberPattern().IsMatch(query);
 
     /// <summary>Numbers may not contain spaces or dashes, because the dash joins numbers into a path.</summary>

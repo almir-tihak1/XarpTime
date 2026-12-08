@@ -80,7 +80,7 @@ public static class TaskAdminEndpoints
         }
         catch (FormatException)
         {
-            // A task whose parent is missing, or no Acme GmbH: nothing was saved.
+            // A task whose parent is missing, or no client with the list of orders: nothing was saved.
             return ApiProblem.Invalid("file", "notAnExport");
         }
 

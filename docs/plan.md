@@ -143,7 +143,7 @@ React tipovi se generišu iz OpenAPI opisa, da backend i frontend ne odu u razli
 
 ## 7. Zadaci
 
-- Jednokratni uvoz iz `Xarp Tec Time 1\tasks.js`: 30 glavnih i 100.000 Acme stavki. Podaci su čisti (nema duplih ID-eva ni siročadi), ali 30 glavnih nema Timr ID, pa dobijaju naše.
+- Jednokratni uvoz iz `Xarp Tec Time 1\tasks.js`: 30 glavnih i preko 100.000 stavki glavnog klijenta. Podaci su čisti (nema duplih ID-eva ni siročadi), ali 30 glavnih nema Timr ID, pa dobijaju naše.
 - Prije puštanja u rad uraditi **svjež izvoz iz Timra**, jer je ovaj od 19.10.2026.
 - Pretraga po broju (100-12345) i po riječima kroz cijelu putanju, uz `pg_trgm` indeks.
 - Ako nalog ne postoji, zaposleni unese broj i radi dalje, kao u prototipu. Adminu se označi „za provjeru“. Zato izvor novih naloga može čekati.
@@ -155,7 +155,7 @@ Procjena je gruba, za jednu osobu puno radno vrijeme.
 | # | Faza | Gotovo kad | Sedmica | Stanje |
 |---|---|---|---|---|
 | 0 | **Temelj:** git, projekti, Docker baza, testovi, razvojna prijava, izgled i meni, bs/en | aplikacija se pokreće, testovi prolaze | 1 | gotovo |
-| 1 | **Zadaci:** uvoz, pretraga, stranica Tasks | 100.000 zadataka u bazi, pretraga ispod 300 ms | 1 | gotovo |
+| 1 | **Zadaci:** uvoz, pretraga, stranica Tasks | preko 100.000 zadataka u bazi, pretraga ispod 300 ms | 1 | gotovo |
 | 2 | **Radno vrijeme:** tajmer, pauze, unosi, sedmica | isti dan rada na dva uređaja daje isto stanje | 2,5 | gotovo |
 | 3 | **Odsustva:** zahtjevi, odobravanje, kalendar, stanje dana | prolazi cijeli tok zahtjeva | 1,5 | gotovo |
 | 4 | **Obračun:** račun sati, zaključavanje, dani bez unosa | svi kontrolni primjeri prolaze | 1,5 | gotovo |
@@ -171,7 +171,7 @@ Procjena je gruba, za jednu osobu puno radno vrijeme.
 
 **Faza 4, odstupanja od plana:** norma (150 h) i dan (7,5 h) su zasad konstante u kodu, a tabela `settings` dolazi u fazi 6. Zaključan mjesec čuva svoje brojke (norma, odrađeno, priznato, odsustva, dani bez unosa), pa kasnija promjena pravila ne mijenja stare mjesece. Zaključavanje je nova stavka adminskog menija (Pregled → Zaključavanje), a API je pod `/api/extra`, `/api/admin/extra` i `/api/admin/months`. Baza sama brani zaključan mjesec: okidači odbijaju svaku izmjenu sati i odsustava u njemu. Mjesec se ne zaključava dok traje, dok radi tajmer ili dok zahtjev u njemu čeka odluku. Radno vrijeme sada broji priznate sate (bolovanje i plaćeno odsustvo) u danu, sedmici i mjesecu. Unos početnih stanja i ispravke računa kroz aplikaciju dolaze u fazi 6; do tada razvojni korisnici imaju početno stanje 0 h na 1.11.2026.
 
-**Faza 5, odstupanja od plana:** provjere se računaju iz unosa pri svakom otvaranju, pa ispravljen problem odmah nestaje. Provjerava se samo ono što se još može promijeniti: od prvog dana poslije zaključanog mjeseca (najviše godinu unazad) do danas. Od osam provjera iz prototipa preklapanje i vrijeme u budućnosti se ne provjeravaju, jer ih baza i API uopšte ne primaju; nova je provjera rada na dan odobrenog odsustva. Zanemaren problem važi za osobu, pa ga vide i ona i admin, s imenom ko ga je zanemario; zanemarivanje i vraćanje su u historiji izmjena. Norma u izvještaju za cijeli mjesec je ona iz zaključavanja (150 h ili srazmjerni dio), a za ostale dane 7,5 h po radnom danu, pa je razlika za mjesec tačno rezultat mjeseca. Izvještaj pamti period i filtere u adresi stranice, pa se može otvoriti iz linka (provjere tako otvaraju dan druge osobe). Broj problema u meniju i PDF za Acme nisu napravljeni: PDF ostaje u tački 9, a broj u meniju dolazi s ostalim brojevima u fazi 6.
+**Faza 5, odstupanja od plana:** provjere se računaju iz unosa pri svakom otvaranju, pa ispravljen problem odmah nestaje. Provjerava se samo ono što se još može promijeniti: od prvog dana poslije zaključanog mjeseca (najviše godinu unazad) do danas. Od osam provjera iz prototipa preklapanje i vrijeme u budućnosti se ne provjeravaju, jer ih baza i API uopšte ne primaju; nova je provjera rada na dan odobrenog odsustva. Zanemaren problem važi za osobu, pa ga vide i ona i admin, s imenom ko ga je zanemario; zanemarivanje i vraćanje su u historiji izmjena. Norma u izvještaju za cijeli mjesec je ona iz zaključavanja (150 h ili srazmjerni dio), a za ostale dane 7,5 h po radnom danu, pa je razlika za mjesec tačno rezultat mjeseca. Izvještaj pamti period i filtere u adresi stranice, pa se može otvoriti iz linka (provjere tako otvaraju dan druge osobe). Broj problema u meniju i PDF za klijenta nisu napravljeni: PDF ostaje u tački 9, a broj u meniju dolazi s ostalim brojevima u fazi 6.
 
 **Faza 6, odstupanja od plana:** nove adminske stranice su Osobe (dodavanje, podaci, početno stanje, ispravke i sve stavke računa) i Historija (filteri po osobi i vrsti izmjene). Dan početnog stanja je zapisan na osobi, a sati i dani početnog stanja su stavke računa kao i sve ostalo: izmjena dodaje stavke koje poništavaju stare i nove stavke, ništa se ne briše. Dan se može pomjeriti samo dok osobi nijedan mjesec nije zaključen. Godišnji dani odmora se dodaju 1. januara, od godine početka rada ili od prvog 1. januara poslije početnog stanja. Kad se promijeni prvi ili zadnji dan rada ili početno stanje, dani godine koja ih više ne dobija se vraćaju ispravkom (napomena `yearlyDays`). Novi broj dana godišnje vrijedi od sljedeće godine. Ispravka računa sati ili dana može imati samo datum poslije zadnjeg zaključanog mjeseca. Pravila (sati radnog dana, mjesečna norma, dani odmora za nove osobe) su u tabeli `settings`, u verzijama koje vrijede od prvog dana mjeseca; verzija se dodaje ili uklanja samo za mjesece koji nisu zaključeni. Admin mijenja tuđe sate na stranici Radno vrijeme, uz izbor osobe, i svaka izmjena traži razlog koji ide u historiju. Odsustvo za drugu osobu admin unosi na stranici Zahtjevi i ono je odmah odobreno. Meni pokazuje broj zahtjeva na čekanju i broj problema u provjerama. Historija vrste i statuse sada piše riječima (stariji razvojni zapisi imaju brojeve), a zadatke i osobe imenom. Datume i brojeve na bosanskom formatira aplikacija, ne browser, jer neki browseri nemaju bosanske podatke i pišu „2026 M12“ ili „Thu“; godina je bez tačke na kraju (3. 12. 2026), da rečenica ne završi s dvije tačke.
 
@@ -181,8 +181,8 @@ Razvojna prijava ostaje samo u razvoju. Objavljena aplikacija ima samo Microsoft
 
 ## 9. Kasnije (ne koči početak)
 
-- **Izvor novih Acme naloga** kad se Timr ugasi (Timr ima REST API, treba provjeriti).
-- **PDF za Acme.** Mora biti gotov prije gašenja Timra ako se njime pravdaju sati. Slova č, ć, đ se u sadašnjem PDF-u gube, u novom neće.
+- **Izvor novih naloga klijenta** kad se Timr ugasi (Timr ima REST API, treba provjeriti).
+- **PDF za klijenta.** Mora biti gotov prije gašenja Timra ako se njime pravdaju sati. Slova č, ć, đ se u sadašnjem PDF-u gube, u novom neće.
 - Obavještenja, Azure detalji (pretplata, Microsoft 365 administrator), datum početka.
 - Provjeriti s knjigovodstvom pravila za odmor i čuvanje evidencije u BiH.
 

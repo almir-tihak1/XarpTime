@@ -16,7 +16,7 @@ type Row =
 
 /**
  * Finds a task to record time on: type a number path (100-12345) or words, or open the tree level by level.
- * Recent tasks come first. An Acme order number that is not in the list can be used anyway.
+ * Recent tasks come first. An order number that is not in the list can be used anyway.
  * As a report filter (<c>forFilter</c>) any task can be chosen, and a task with tasks under it stands for all of them.
  */
 export function TaskPicker({ title, start = '', forFilter = false, onPick, onClose }: {

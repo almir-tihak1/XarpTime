@@ -275,7 +275,7 @@ public class TaskTests(ApiFixture api)
         Assert.Equal(numbers.OrderDescending(), numbers);
     }
 
-    /// <summary>The one list of orders (like Acme GmbH), made once for the whole test run.</summary>
+    /// <summary>The one list of orders (a client), made once for the whole test run.</summary>
     private async Task<AdminTask> OrderListAsync(HttpClient admin)
     {
         AdminTask? list = null;

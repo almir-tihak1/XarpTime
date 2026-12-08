@@ -3,7 +3,7 @@ using NodaTime;
 namespace XarpTime.Core.Tasks;
 
 /// <summary>
-/// A task or order that time is recorded on. Tasks form a tree: Acme GmbH › order › activity › sub-task.
+/// A task or order that time is recorded on. Tasks form a tree: client › order › activity › sub-task.
 /// Tasks are never deleted, only switched off, because recorded time points at them.
 /// </summary>
 public class WorkTask

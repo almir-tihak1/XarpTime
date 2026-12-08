@@ -213,7 +213,7 @@ function problemText(error: unknown, t: T): string {
   return t('error.noServer')
 }
 
-/** The main task the task is under, such as Acme GmbH, and the names between it and the task. */
+/** The main task the task is under, such as a client, and the names between it and the task. */
 function placeOf(task: TaskHit): { main: string; between: string } {
   if (!task.path) return { main: task.name, between: '' }
   const [main, ...rest] = task.path.split(' › ')

@@ -11,14 +11,14 @@ public class TaskImportTests(ApiFixture api)
     private static readonly Instant Now = Instant.FromUtc(2026, 12, 3, 12, 0);
 
     /// <summary>Shaped like the prototype's tasks.js, with made-up names.</summary>
-    private static string Export(string acmeRows, string supportName = "Support") => $$"""
+    private static string Export(string orderRows, string supportName = "Support") => $$"""
         window.TIMR_TASKS = [
           {"id":"c:acme-gmbh","n":"Acme GmbH","b":0},
           {"id":"c:firma","n":" Firma ","b":1},
           {"id":"t:support","p":"c:firma","n":"{{supportName}}","b":1,"no":"Support"}
         ];
         window.TIMR_ACME_ROOT = 500;
-        window.TIMR_ACME = [{{acmeRows}}];
+        window.TIMR_ACME = [{{orderRows}}];
         """;
 
     private const string Orders = """[1001,500,"Auftrag A",0,"100"],[1002,1001,"Entwicklung",1,"12345"],[1003,500,"Auftrag B",1,"101"]""";
@@ -29,8 +29,15 @@ public class TaskImportTests(ApiFixture api)
         var export = TaskImport.Read(Export(Orders));
         Assert.Equal(3, export.Tasks.Count);
         Assert.Equal("Firma", export.Tasks[1].Name);
-        Assert.Equal(500, export.AcmeRoot);
-        Assert.Equal(new ExportRow(1002, 1001, "Entwicklung", true, "12345"), export.Acme[1]);
+        Assert.Equal("c:acme-gmbh", export.OrderListKey);
+        Assert.Equal(500, export.OrderRoot);
+        Assert.Equal(new ExportRow(1002, 1001, "Entwicklung", true, "12345"), export.Orders[1]);
+    }
+
+    [Fact]
+    public void An_export_whose_order_list_has_no_client_is_refused()
+    {
+        Assert.Throws<FormatException>(() => TaskImport.Read(Export(Orders).Replace("c:acme-gmbh", "c:other-gmbh")));
     }
 
     [Fact]
@@ -41,13 +48,13 @@ public class TaskImportTests(ApiFixture api)
         var first = await TaskImport.RunAsync(db, TaskImport.Read(Export(Orders)), Now, default);
         Assert.Equal(new ImportReport(6, 0, 0), first);
 
-        var acme = await db.Tasks.AsNoTracking().SingleAsync(t => t.SourceKey == TaskImport.AcmeKey);
-        Assert.True(acme.IsOrderList);
-        Assert.False(acme.IsBookable);
+        var client = await db.Tasks.AsNoTracking().SingleAsync(t => t.SourceKey == "c:acme-gmbh");
+        Assert.True(client.IsOrderList);
+        Assert.False(client.IsBookable);
         Assert.False((await db.Tasks.AsNoTracking().SingleAsync(t => t.SourceKey == "c:firma")).IsBookable);
         var activity = await db.Tasks.AsNoTracking().SingleAsync(t => t.TimrId == 1002);
         Assert.Equal("100-12345", activity.NumberPath);
-        Assert.Equal([acme.Id, (await db.Tasks.AsNoTracking().SingleAsync(t => t.TimrId == 1001)).Id], activity.AncestorIds);
+        Assert.Equal([client.Id, (await db.Tasks.AsNoTracking().SingleAsync(t => t.TimrId == 1001)).Id], activity.AncestorIds);
 
         db.ChangeTracker.Clear();
         Assert.Equal(new ImportReport(0, 0, 0), await TaskImport.RunAsync(db, TaskImport.Read(Export(Orders)), Now, default));

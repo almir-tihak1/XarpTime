@@ -3,7 +3,7 @@ import i18n from '.'
 const inBosnian = () => i18n.language === 'bs'
 
 /**
- * A number with the separators of the language: 100.000 and 7,50 in Bosnian, 100,000 and 7.50 in English. Bosnian
+ * A number with the separators of the language: 12.345 and 7,50 in Bosnian, 12,345 and 7.50 in English. Bosnian
  * swaps the English separators rather than asking the browser, because not every browser has Bosnian number and
  * date data.
  */

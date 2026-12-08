@@ -36,7 +36,7 @@ The task list comes from the prototype's `tasks.js` (the Timr export). Stop the 
 dotnet run --project backend/src/XarpTime.Api --launch-profile http -- import-tasks "C:\Users\...\Xarp Tec Time 1\tasks.js"
 ```
 
-It can be run again with a newer export: tasks are matched by their Timr id, renamed tasks are updated, and tasks missing from the export are switched off (never deleted). About 100,000 tasks take under a minute.
+It can be run again with a newer export: tasks are matched by their Timr id, renamed tasks are updated, and tasks missing from the export are switched off (never deleted). Over 100,000 tasks take under a minute.
 
 Admins can do the same in the app: **Zadaci → Uvoz iz Timra**. On Azure that is the only way, because the database cannot be reached from outside.
 

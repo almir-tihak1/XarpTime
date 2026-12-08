@@ -174,7 +174,7 @@ Restoring is tried before the app goes live, and then twice a year:
    new entries go there.
 
 The same drill was done locally on 4 December 2026 with `scripts/backup.ps1` and `scripts/restore.ps1`: all
-11 tables had the same number of rows (100,000 tasks), and the app running on the restored database gave the same
+11 tables had the same number of rows (over 100,000 tasks), and the app running on the restored database gave the same
 answers as on the original, apart from the row version numbers.
 
 ### On a developer's computer

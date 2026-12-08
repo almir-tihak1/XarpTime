@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using XarpTime.Api.Data;
@@ -9,10 +10,14 @@ namespace XarpTime.Api.Features.Tasks;
 /// <summary>A top-level task from the prototype's export, keyed by the prototype's id ("c:acme-gmbh", "t:internals/meetings").</summary>
 public record ExportTask(string Key, string? ParentKey, string Name, bool Bookable, string? Number);
 
-/// <summary>A row of the Acme tree: [timrId, parentTimrId, name, bookable, number].</summary>
+/// <summary>A row of the client's order tree: [timrId, parentTimrId, name, bookable, number].</summary>
 public record ExportRow(long TimrId, long ParentTimrId, string Name, bool Bookable, string? Number);
 
-public record TaskExport(List<ExportTask> Tasks, long AcmeRoot, List<ExportRow> Acme);
+/// <summary>
+/// The top-level tasks, and the one client whose orders come in full: its key among the tasks, the Timr id of the
+/// client itself, and the rows of its tree.
+/// </summary>
+public record TaskExport(List<ExportTask> Tasks, string OrderListKey, long OrderRoot, List<ExportRow> Orders);
 
 public record ImportReport(int Added, int Updated, int SwitchedOff);
 
@@ -20,11 +25,15 @@ public record ImportReport(int Added, int Updated, int SwitchedOff);
 /// Brings the Timr export (the prototype's tasks.js) into the database. Can run again with a fresh export:
 /// known tasks are updated, new ones added, and imported tasks missing from the export are switched off.
 /// Tasks added in this app are left alone.
+/// <para>
+/// The file names the client whose orders it lists in full: <c>window.TIMR_ACME_ROOT</c> holds the client's Timr id and
+/// <c>window.TIMR_ACME</c> its tree, and the client is the top-level task <c>c:acme…</c> in <c>window.TIMR_TASKS</c>.
+/// No client's name is written in the code.
+/// </para>
 /// </summary>
 public static class TaskImport
 {
-    /// <summary>The prototype's id of Acme GmbH. Its children are orders.</summary>
-    public const string AcmeKey = "c:acme-gmbh";
+    private static readonly Regex OrderListRoot = new(@"window\.TIMR_([A-Z0-9_]+)_ROOT\s*=", RegexOptions.CultureInvariant);
 
     public static TaskExport Read(string text)
     {
@@ -49,11 +58,19 @@ public static class TaskImport
         var tasks = Value("TIMR_TASKS").EnumerateArray().Select(t => new ExportTask(
             Text(t, "id")!, Text(t, "p"), Text(t, "n")!.Trim(),
             t.TryGetProperty("b", out var b) && Flag(b), WorkTask.CleanNumber(Text(t, "no")))).ToList();
-        var root = Value("TIMR_ACME_ROOT").GetInt64();
-        var rows = Value("TIMR_ACME").EnumerateArray().Select(r => new ExportRow(
+        var lists = OrderListRoot.Matches(text);
+        if (lists.Count != 1) throw new FormatException("The file must have exactly one TIMR_…_ROOT.");
+        var list = lists[0].Groups[1].Value;
+        var root = Value($"TIMR_{list}_ROOT").GetInt64();
+        var rows = Value($"TIMR_{list}").EnumerateArray().Select(r => new ExportRow(
             r[0].GetInt64(), r[1].GetInt64(), r[2].GetString()!.Trim(), Flag(r[3]),
             WorkTask.CleanNumber(r[4].ValueKind == JsonValueKind.String ? r[4].GetString() : null))).ToList();
-        return new TaskExport(tasks, root, rows);
+
+        // TIMR_ACME belongs to the top-level task c:acme or c:acme-…, such as c:acme-gmbh.
+        var key = "c:" + list.ToLowerInvariant().Replace('_', '-');
+        var clients = tasks.Where(t => t.ParentKey is null && (t.Key == key || t.Key.StartsWith(key + "-", StringComparison.Ordinal))).ToList();
+        if (clients.Count != 1) throw new FormatException($"TIMR_TASKS must have exactly one top-level task {key} for TIMR_{list}.");
+        return new TaskExport(tasks, clients[0].Key, root, rows);
     }
 
     public static async Task<ImportReport> RunAsync(AppDbContext db, TaskExport export, Instant now, CancellationToken cancel)
@@ -94,19 +111,19 @@ public static class TaskImport
                 var task = Upsert(byKey.GetValueOrDefault(row.Key),
                     () => new WorkTask { Name = row.Name, SourceKey = row.Key, CreatedAt = now },
                     parentId, row.Name, row.Number, row.Bookable && parentId is not null);
-                if (row.Key == AcmeKey)
+                if (row.Key == export.OrderListKey)
                 {
-                    task.TimrId = export.AcmeRoot;
+                    task.TimrId = export.OrderRoot;
                     task.IsOrderList = true;
-                    byTimr[export.AcmeRoot] = task;
+                    byTimr[export.OrderRoot] = task;
                 }
                 byKey[row.Key] = task;
             }
             await db.SaveChangesAsync(cancel);
         }
 
-        if (!byTimr.ContainsKey(export.AcmeRoot)) throw new FormatException("Acme GmbH is missing from TIMR_TASKS.");
-        foreach (var level in Levels(export.Acme, r => r.TimrId, r => r.ParentTimrId == export.AcmeRoot, r => r.ParentTimrId))
+        if (!byTimr.ContainsKey(export.OrderRoot)) throw new FormatException($"{export.OrderListKey} is missing from TIMR_TASKS.");
+        foreach (var level in Levels(export.Orders, r => r.TimrId, r => r.ParentTimrId == export.OrderRoot, r => r.ParentTimrId))
         {
             foreach (var row in level)
             {

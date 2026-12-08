@@ -17,7 +17,7 @@ function idParam(value: string | null): number | null {
   return value && Number.isSafeInteger(id) && id > 0 ? id : null
 }
 
-/** Admins keep the tree of tasks here: Acme GmbH › order › activity, and everything else. */
+/** Admins keep the tree of tasks here: client › order › activity, and everything else. */
 export function TasksPage() {
   const { t } = useTranslation()
   const [params, setParams] = useSearchParams()

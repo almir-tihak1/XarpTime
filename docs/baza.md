@@ -46,7 +46,7 @@ Dopuna tačke 4 iz [plan.md](plan.md). Napisano 3.12.2026, nakon pregleda podata
 | Kolona | Tip | Napomena |
 |---|---|---|
 | `id` | bigint | |
-| `parent_id` | bigint, prazno | prazno = glavni zadatak (Acme GmbH, Internals …) |
+| `parent_id` | bigint, prazno | prazno = glavni zadatak (klijent, Internals …) |
 | `name` | text 300 | najduži naziv iz Timra ima 183 znaka |
 | `number` | text 20, prazno | broj naloga ili aktivnosti; jedan sadrži i slova |
 | `number_path` | text | 100-12345-111 |
@@ -57,7 +57,7 @@ Dopuna tačke 4 iz [plan.md](plan.md). Napisano 3.12.2026, nakon pregleda podata
 | `needs_review` | bool | **novo:** broj koji je zaposleni sam upisao, admin ga provjeri |
 | `created_by`, `created_at` | | |
 
-- Broj je jedinstven unutar istog nadređenog zadatka. Provjereno na svih 100.000 stavki: nema duplikata.
+- Broj je jedinstven unutar istog nadređenog zadatka. Provjereno na svim stavkama izvoza: nema duplikata.
 - Indeksi:
   - trigram na `search_text`, za pretragu riječima,
   - indeks na `number_path`, za pretragu po broju,
