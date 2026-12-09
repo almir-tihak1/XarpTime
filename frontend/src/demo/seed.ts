@@ -1,7 +1,7 @@
 /**
- * Invented sample data for the demo: five people, a few made-up clients and orders, and about three months of time
+ * Invented sample data for the demo: an admin, one test employee, test clients and orders, and about three months of time
  * and absences up to today. The month before last is closed, last month waits to be closed, this month runs.
- * No name, client or order here is real.
+ * No person, client or order here is real: they are named as tests on purpose.
  */
 import { addDays, addMonths, dayOf, firstOf, isWorkday, lastOf, toInstant, toMinute } from './calendar'
 import {
@@ -49,10 +49,7 @@ export function seed(now: number): Db {
     return user
   }
   const admin = person('Demo Admin', adminEmail, 'admin', '2019-04-01', 600, 8)
-  const emina = person('Emina Kovač', 'emina.kovac@example.com', 'employee', '2022-09-01', 135, 12.5)
-  const tarik = person('Tarik Mehić', 'tarik.mehic@example.com', 'employee', '2023-02-15', -90, 6)
-  const selma = person('Selma Begić', 'selma.begic@example.com', 'employee', '2024-05-01', 0, 15)
-  const haris = person('Haris Delić', 'haris.delic@example.com', 'employee', '2025-01-13', 45, 4.5)
+  const employee = person('Test employee', 'test.employee@example.com', 'employee', '2022-09-01', 135, 18)
   for (const u of db.users) record(db, longAgo, admin.id, 'person', u.id, 'added', null, { email: u.email, name: u.name, role: u.role }, u.id)
 
   // ---- Tasks: client › order › activity. ----
@@ -69,7 +66,7 @@ export function seed(now: number): Db {
   const learning = task(12, 1, '20', 'Edukacija')
   const office = task(13, 1, '30', 'Administracija')
   task(14, 1, '40', 'Interni alati')
-  task(2, null, '300', 'Blue River GmbH')
+  task(2, null, '300', 'Test client A')
   task(21, 2, '12345', 'Online shop', { isBookable: false })
   const shopDev = task(211, 21, '111', 'Razvoj')
   const shopTest = task(212, 21, '112', 'Testiranje')
@@ -77,14 +74,14 @@ export function seed(now: number): Db {
   task(22, 2, '12346', 'Mobilna aplikacija', { isBookable: false })
   const appDev = task(221, 22, '111', 'Razvoj')
   const appDesign = task(222, 22, '114', 'Dizajn')
-  task(3, null, '500', 'Nordwind Logistik AG', { isOrderList: true })
+  task(3, null, '500', 'Test client B', { isOrderList: true })
   task(31, 3, '24650', 'Stari portal', { isActive: false })
   const warehouse = task(32, 3, '24871', 'Skladišni sistem – izmjene')
   const erp = task(33, 3, '25012', 'Integracija ERP-a')
   const servers = task(34, 3, '25033', 'Migracija servera')
   const hotfix = task(35, 3, '25040', 'Hitna podrška – plaćanja')
-  task(36, 3, '25051', '25051', { needsReview: true, fromTimr: false, createdBy: emina.id, createdAt: now - 2 * 86_400_000 })
-  task(4, null, '700', 'Alpenblick Hotels')
+  task(36, 3, '25051', '25051', { needsReview: true, fromTimr: false, createdBy: employee.id, createdAt: now - 2 * 86_400_000 })
+  task(4, null, '700', 'Test client C')
   const hotelSite = task(41, 4, '12001', 'Web stranica')
   const hotelCare = task(42, 4, '12002', 'Održavanje')
 
@@ -116,32 +113,29 @@ export function seed(now: number): Db {
   }
   const before = (day: string, days: number) => toInstant(`${addDays(day, -days)}T10:15:00`)
 
-  decide(absence(selma, 'vacation', inClosed[8], inClosed[10], 'Porodično putovanje', before(inClosed[8], 20)), before(inClosed[8], 19))
-  const rejected = absence(haris, 'vacation', inClosed[14], inClosed[15], null, before(inClosed[14], 10))
+  decide(absence(employee, 'vacation', inClosed[8], inClosed[10], 'Porodično putovanje', before(inClosed[8], 20)), before(inClosed[8], 19))
+  const rejected = absence(employee, 'vacation', inClosed[14], inClosed[15], null, before(inClosed[14], 10))
   rejected.status = 'rejected'
   rejected.decidedBy = admin.id
   rejected.decidedAt = before(inClosed[14], 9)
-  rejected.decisionNote = 'Preklapa se s rokom za Nordwind'
-  record(db, rejected.decidedAt, admin.id, 'absence', rejected.id, 'rejected', null, snapshotOf(rejected), haris.id, rejected.decisionNote)
-  decide(absence(emina, 'vacation', inLast[6], inLast[7], null, before(inLast[6], 14)), before(inLast[6], 13))
-  decide(absence(tarik, 'sick', inLast[11], inLast[11], 'Prehlada', toInstant(`${inLast[11]}T07:40:00`)), toInstant(`${inLast[11]}T08:30:00`))
+  rejected.decisionNote = 'Preklapa se s rokom projekta'
+  record(db, rejected.decidedAt, admin.id, 'absence', rejected.id, 'rejected', null, snapshotOf(rejected), employee.id, rejected.decisionNote)
+  decide(absence(employee, 'vacation', inLast[6], inLast[7], null, before(inLast[6], 14)), before(inLast[6], 13))
+  decide(absence(employee, 'sick', inLast[11], inLast[11], 'Prehlada', toInstant(`${inLast[11]}T07:40:00`)), toInstant(`${inLast[11]}T08:30:00`))
   const own = absence(admin, 'vacation', inLast[15], inLast[15], null, before(inLast[15], 7))
   approve(db, own, admin.id, own.requestedAt)
   db.audit[db.audit.length - 1].action = 'approvedOwn'
   db.audit[db.audit.length - 1].new = snapshotOf(own)
-  absence(haris, 'paidLeave', inLast[17], inLast[17], 'Selidba', before(inLast[17], 3))
-  absence(emina, 'vacation', nextMonday, addDays(nextMonday, 4), 'Porodično putovanje', now - 86_400_000)
-  absence(tarik, 'vacation', addDays(nextMonday, 9), addDays(nextMonday, 9), 'Pola dana, prijepodne', now - 5 * 3_600_000, true)
-  decide(absence(selma, 'vacation', addDays(nextMonday, 14), addDays(nextMonday, 18), null, now - 6 * 86_400_000), now - 5 * 86_400_000)
+  absence(employee, 'paidLeave', inLast[17], inLast[17], 'Selidba', before(inLast[17], 3))
+  absence(employee, 'vacation', nextMonday, addDays(nextMonday, 4), 'Porodično putovanje', now - 86_400_000)
+  absence(employee, 'vacation', addDays(nextMonday, 9), addDays(nextMonday, 9), 'Pola dana, prijepodne', now - 5 * 3_600_000, true)
+  decide(absence(employee, 'vacation', addDays(nextMonday, 14), addDays(nextMonday, 18), null, now - 6 * 86_400_000), now - 5 * 86_400_000)
 
   // ---- Time, from the month before last to now. ----
   const notes = ['Code review', 'Sprint planiranje', 'Ispravka greške u korpi', 'Deploy na test', 'Dokumentacija API-ja', 'Analiza zahtjeva', null, null, null]
   const plans: Record<string, Task[]> = {
     [admin.id]: [meetings, office, shopCalls, erp, learning],
-    [emina.id]: [shopDev, shopTest, appDev, shopCalls, meetings],
-    [tarik.id]: [warehouse, erp, servers, hotfix, meetings],
-    [selma.id]: [appDesign, hotelSite, appDev, learning, meetings],
-    [haris.id]: [hotelCare, hotelSite, servers, office, meetings],
+    [employee.id]: [shopDev, shopTest, appDev, appDesign, warehouse, erp, servers, hotfix, hotelSite, hotelCare, meetings],
   }
   const rand = random(Number(today.replaceAll('-', '')))
   const pick = <T,>(list: T[]) => list[Math.floor(rand() * list.length)]
@@ -153,7 +147,7 @@ export function seed(now: number): Db {
 
   let lastWorkday = addDays(today, -1)
   while (!isWorkday(lastWorkday)) lastWorkday = addDays(lastWorkday, -1)
-  const skip = new Set([`${haris.id}:${inLast[3]}`, `${tarik.id}:${lastWorkday}`])
+  const skip = new Set([`${employee.id}:${inLast[3]}`, `${employee.id}:${lastWorkday}`])
   for (const u of db.users) {
     for (let day = closedMonth; day < today; day = addDays(day, 1)) {
       if (!isWorkday(day) || skip.has(`${u.id}:${day}`)) continue
@@ -163,7 +157,7 @@ export function seed(now: number): Db {
       const tasks = plans[u.id]
       const start = 7 * 60 + 30 + Math.floor(rand() * 4) * 15
       const first = 180 + Math.floor(rand() * 5) * 15
-      const extra = u.id === selma.id && day === addDays(today, -2) && isWorkday(day) ? 200 : Math.floor(rand() * 7 - 2) * 10
+      const extra = u.id === employee.id && day === addDays(today, -2) && isWorkday(day) ? 200 : Math.floor(rand() * 7 - 2) * 10
       const total = 450 + extra
       add(u, 'work', pick(tasks).id, pick(notes), at(day, start), at(day, start + first))
       add(u, 'break', null, null, at(day, start + first), at(day, start + first + 30))
@@ -174,19 +168,17 @@ export function seed(now: number): Db {
     }
   }
 
-  // Today so far: Emina's timer runs, Tarik and the admin have the morning recorded.
+  // Today so far: the employee's timer runs and the admin has the morning recorded.
   const nowMinutes = Math.floor((toMinute(now) - toInstant(`${today}T00:00:00`)) / 60_000)
   if (isWorkday(today) && nowMinutes > 17 * 60) {
-    add(emina, 'work', shopDev.id, 'Filteri u pretrazi', at(today, 8 * 60 + 5), at(today, 12 * 60))
-    add(emina, 'break', null, null, at(today, 12 * 60), at(today, 12 * 60 + 30))
-    add(emina, 'work', shopTest.id, null, at(today, 12 * 60 + 30), at(today, 16 * 60 + 5))
-    add(tarik, 'work', hotfix.id, 'Provjera povrata novca', at(today, 8 * 60 + 30), at(today, 16 * 60))
+    add(employee, 'work', shopDev.id, 'Filteri u pretrazi', at(today, 8 * 60 + 5), at(today, 12 * 60))
+    add(employee, 'break', null, null, at(today, 12 * 60), at(today, 12 * 60 + 30))
+    add(employee, 'work', shopTest.id, null, at(today, 12 * 60 + 30), at(today, 16 * 60 + 5))
     add(admin, 'work', office.id, 'Planiranje sedmice', at(today, 8 * 60), at(today, 9 * 60 + 30))
   } else if (isWorkday(today) && nowMinutes > 8 * 60 + 30) {
     const switchAt = Math.max(8 * 60 + 5, nowMinutes - 95)
-    add(emina, 'work', shopDev.id, 'Filteri u pretrazi', at(today, 8 * 60 + 5), at(today, switchAt))
-    add(emina, 'work', shopTest.id, null, at(today, switchAt), null)
-    add(tarik, 'work', hotfix.id, 'Provjera povrata novca', at(today, 8 * 60 + 30), at(today, Math.max(8 * 60 + 30, nowMinutes - 40)))
+    add(employee, 'work', shopDev.id, 'Filteri u pretrazi', at(today, 8 * 60 + 5), at(today, switchAt))
+    add(employee, 'work', shopTest.id, null, at(today, switchAt), null)
     add(admin, 'work', office.id, 'Planiranje sedmice', at(today, 8 * 60), at(today, Math.max(8 * 60, Math.min(nowMinutes - 20, 9 * 60 + 30))))
   }
 
