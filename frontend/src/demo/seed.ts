@@ -130,7 +130,7 @@ export function seed(now: number): Db {
   db.audit[db.audit.length - 1].action = 'approvedOwn'
   db.audit[db.audit.length - 1].new = snapshotOf(own)
   absence(haris, 'paidLeave', inLast[17], inLast[17], 'Selidba', before(inLast[17], 3))
-  absence(emina, 'vacation', nextMonday, addDays(nextMonday, 4), 'Ljetovanje', now - 86_400_000)
+  absence(emina, 'vacation', nextMonday, addDays(nextMonday, 4), 'Porodično putovanje', now - 86_400_000)
   absence(tarik, 'vacation', addDays(nextMonday, 9), addDays(nextMonday, 9), 'Pola dana, prijepodne', now - 5 * 3_600_000, true)
   decide(absence(selma, 'vacation', addDays(nextMonday, 14), addDays(nextMonday, 18), null, now - 6 * 86_400_000), now - 5 * 86_400_000)
 
