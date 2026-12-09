@@ -12,6 +12,7 @@ obj/
 # Frontend
 node_modules/
 frontend/dist/
+frontend/dist-demo/
 frontend/test-results/
 frontend/playwright-report/
 

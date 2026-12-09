@@ -1,7 +1,9 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  // The demo on GitHub Pages lives under /XarpTime/; it answers the API in the browser (src/demo).
+  base: mode === 'demo' ? '/XarpTime/' : '/',
   plugins: [react()],
   server: {
     port: 5180,
@@ -17,4 +19,4 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     setupFiles: ['src/test/setup.ts'],
   },
-})
+}))

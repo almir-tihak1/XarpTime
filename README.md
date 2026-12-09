@@ -54,6 +54,10 @@ Admins can do the same in the app: **Zadaci → Uvoz iz Timra**. On Azure that i
 
 Putting it on Azure, updating it and restoring the database: [docs/azure.md](docs/azure.md). The Azure resources are in `infra/main.bicep`; GitHub Actions runs the checks on every push (`ci.yml`) and deploys when started by hand (`deploy.yml`).
 
+## Demo
+
+A demo of the frontend runs on GitHub Pages at https://almir-tihak1.github.io/XarpTime/. It has no server: `frontend/src/demo` answers the API in the browser with made-up people, tasks and time, kept in the browser and made new every day. `demo-pages.yml` publishes it on every push that changes the frontend. Build it locally with `npm --prefix frontend run build:demo` (into `frontend/dist-demo`).
+
 ## Backups
 
 | What | Command |
