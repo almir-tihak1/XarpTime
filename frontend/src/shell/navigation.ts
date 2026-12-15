@@ -2,7 +2,7 @@ import type { UserRole } from '../api/client'
 import type { IconName } from './Icon'
 
 export type PageId =
-  | 'hours' | 'vacation' | 'extra' | 'checks' | 'reports' | 'requests' | 'months' | 'tasks' | 'people' | 'settings' | 'history'
+  | 'hours' | 'vacation' | 'extra' | 'checks' | 'reports' | 'requests' | 'tasks' | 'people' | 'settings'
 export type NavGroup = 'time' | 'overview' | 'administration'
 
 export interface Page {
@@ -21,11 +21,9 @@ export const pages: Page[] = [
   { id: 'checks', group: 'time', icon: 'warning', adminOnly: false, phase: 5 },
   { id: 'reports', group: 'overview', icon: 'chart', adminOnly: false, phase: 5 },
   { id: 'requests', group: 'overview', icon: 'checkbox', adminOnly: true, phase: 3 },
-  { id: 'months', group: 'overview', icon: 'lock', adminOnly: true, phase: 4 },
   { id: 'tasks', group: 'administration', icon: 'list', adminOnly: true, phase: 1 },
   { id: 'people', group: 'administration', icon: 'person', adminOnly: true, phase: 6 },
   { id: 'settings', group: 'administration', icon: 'gear', adminOnly: true, phase: 6 },
-  { id: 'history', group: 'administration', icon: 'history', adminOnly: true, phase: 6 },
 ]
 
 export const groups: NavGroup[] = ['time', 'overview', 'administration']

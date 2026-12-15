@@ -10,9 +10,7 @@ import { pages, type Page } from './shell/navigation'
 import { Shell } from './shell/Shell'
 import { ChecksPage } from './pages/checks/ChecksPage'
 import { ExtraPage } from './pages/extra/ExtraPage'
-import { HistoryPage } from './pages/history/HistoryPage'
 import { HoursPage } from './pages/hours/HoursPage'
-import { MonthsPage } from './pages/months/MonthsPage'
 import { PeoplePage } from './pages/people/PeoplePage'
 import { ReportsPage } from './pages/reports/ReportsPage'
 import { RequestsPage } from './pages/requests/RequestsPage'
@@ -60,11 +58,9 @@ function PageFor({ page }: { page: Page }) {
     case 'checks': return <ChecksPage />
     case 'reports': return <ReportsPage />
     case 'requests': return <RequestsPage />
-    case 'months': return <MonthsPage />
     case 'tasks': return <TasksPage />
     case 'people': return <PeoplePage />
     case 'settings': return <SettingsPage />
-    case 'history': return <HistoryPage />
     default: return <ComingSoonPage page={page} />
   }
 }

@@ -41,11 +41,6 @@ export type HoursAccount = Schemas['HoursAccount']
 export type TeamHours = Schemas['TeamHours']
 export type TeamHoursPerson = Schemas['TeamHoursPerson']
 export type TeamMonth = Schemas['TeamMonth']
-export type CloseState = Schemas['CloseState']
-export type MonthPerson = Schemas['MonthPerson']
-export type MonthOverview = Schemas['MonthOverview']
-export type Reopening = Schemas['Reopening']
-export type CloseResult = Schemas['CloseResult']
 export type UserListItem = Schemas['UserListItem']
 export type CheckKind = Schemas['CheckKind']
 export type CheckSeverity = Schemas['CheckSeverity']
@@ -70,12 +65,8 @@ export type RulesView = Schemas['RulesView']
 export type CurrentRules = Schemas['CurrentRules']
 export type SettingsView = Schemas['SettingsView']
 export type RulesRequest = Schemas['RulesRequest']
-export type HistoryRow = Schemas['HistoryRow']
-export type HistoryPage = Schemas['HistoryPage']
 export type Badges = Schemas['Badges']
 export type AdminAbsenceRequest = Schemas['AdminAbsenceRequest']
-/** Which history to show: about one person, about one kind of thing, or everything. */
-export interface HistoryFilter { person?: string | null; entity?: string | null }
 /**
  * What a report shows. Without a person: your own time. Admins can also ask for anyone's, or "all" for everyone's.
  * Dates like 2026-12-03, both included; without them the report runs from the first entry to today.
@@ -187,10 +178,6 @@ export const api = {
   /** Months are the first day, like 2026-11-01; the API takes them as 2026-11. */
   hoursAccount: (year?: number) => request<HoursAccount>('GET', `/extra${query({ year })}`),
   teamHours: (year?: number) => request<TeamHours>('GET', `/admin/extra${query({ year })}`),
-  monthOverview: (month?: string) => request<MonthOverview>('GET', `/admin/months${query({ month: month?.slice(0, 7) })}`),
-  closeMonth: (month: string, people: string[]) => request<CloseResult>('POST', `/admin/months/${month.slice(0, 7)}/close`, { people }),
-  reopenMonth: (month: string, personId: string, version: number, reason: string) =>
-    request<MonthOverview>('POST', `/admin/months/${month.slice(0, 7)}/reopen`, { personId, version, reason }),
 
   users: () => request<UserListItem[]>('GET', '/admin/users'),
   people: () => request<PersonRow[]>('GET', '/admin/people'),
@@ -199,7 +186,6 @@ export const api = {
   changePerson: (id: string, change: PersonChange) => request<PersonView>('PUT', `/admin/people/${id}`, change),
   setOpening: (id: string, opening: OpeningRequest) => request<PersonView>('PUT', `/admin/people/${id}/opening`, opening),
   correct: (id: string, correction: CorrectionRequest) => request<PersonView>('POST', `/admin/people/${id}/corrections`, correction),
-  history: (filter: HistoryFilter, page: number) => request<HistoryPage>('GET', `/admin/history${query({ ...filter, page })}`),
 
   /** The working rules in force today, for everyone. */
   rules: () => request<CurrentRules>('GET', '/rules'),

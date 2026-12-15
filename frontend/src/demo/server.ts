@@ -10,14 +10,14 @@ import {
   maxDate, minDate, toInstant, toLocal, toMinute, weekStart, yearOf,
 } from './calendar'
 import {
-  type Absence, type Closing, type Db, type Entry, type Figures, type Task, type User,
-  absenceDays, active, addLine, addYearlyDays, approve, approved, beginning, cancelApproved, closedThrough, closingLines, closingOf,
-  countedDays, countedFrom, dayTarget, daysLeft, earlierOpen, entriesOf, entryMinutes, figuresOf, hasOpenRequests, hasRunningTime,
+  type Absence, type Db, type Entry, type Figures, type Task, type User,
+  absenceDays, active, addLine, addYearlyDays, approve, approved, beginning, cancelApproved, closedThrough, closingOf,
+  countedDays, countedFrom, dayTarget, daysLeft, entriesOf, entryMinutes, figuresOf,
   hitOf, inListOrder, isBookable, keyOf, minutesBalance, minutesByDay, minutesInYear, norm, normalize, openCheckCount, openDays,
   openingMinutes, overlapping, recognized, record, resultOf, rulesFor, runChecks, runningOf, severityOf, stateOf, target, taskInfo,
   toHit, workMinutes, yearsOf,
 } from './model'
-import { closingSnapshot, snapshotOf } from './seed'
+import { snapshotOf } from './seed'
 
 export interface Reply { status: number; body?: unknown }
 // oxlint-disable-next-line typescript/no-explicit-any
@@ -712,77 +712,6 @@ function yearParam(c: Ctx): number | Reply {
   return Number.isInteger(year) && year >= 2000 && year <= yearOf(c.today) ? year : invalid('year', 'invalid')
 }
 
-function parseMonth(text: string | null): string | null {
-  return text && /^\d{4}-\d{2}$/.test(text) && isDate(`${text}-01`) && +text.slice(0, 4) >= 2000 && +text.slice(0, 4) <= 2100 ? `${text}-01` : null
-}
-
-function overview(db: Db, month: string, today: string, now: number) {
-  const [first, last] = [firstOf(month), lastOf(month)]
-  const people = db.users.filter((u) => u.employedFrom <= last && (!u.employedTo || u.employedTo >= first)).sort((a, b) => a.name.localeCompare(b.name))
-  return {
-    month: first, isOver: last < today,
-    people: people.map((u) => {
-      const reopenings = db.closings.filter((c) => c.userId === u.id && c.month === first && c.reopenedAt !== null)
-        .sort((a, b) => a.reopenedAt! - b.reopenedAt!)
-        .map((c) => ({ closedAt: iso(c.closedAt), reopenedAt: iso(c.reopenedAt!), reopenedBy: nameOf(db, c.reopenedBy) ?? '', reason: c.reopenReason!, result: c.result, unrecorded: c.unrecorded }))
-      const base = { id: u.id, name: u.name, isActive: u.isActive, reopenings }
-      const figures = figuresOf(db, u, first, today, now)
-      if (!countedDays(first, u) || !figures) {
-        return { ...base, state: 'beforeStart', blocker: null, waitsFor: null, figures: null, balance: null, daysLeft: null, canReopen: false, version: null }
-      }
-      const view = monthView(db, u, first, figures, today)
-      const left = daysLeft(db, u, yearOf(today), now)
-      const closing = closingOf(db, u.id, first)
-      if (closing) {
-        return {
-          ...base, state: 'closed', blocker: null, waitsFor: null, figures: view, balance: minutesBalance(db, u.id, addMonths(first, 1)),
-          daysLeft: left, canReopen: closedThrough(db, u.id) === last, version: closing.version,
-        }
-      }
-      const waitsFor = earlierOpen(db, u, first)
-      const blocker = last >= today ? 'monthNotOver' : waitsFor ? 'earlierOpen' : hasRunningTime(db, u.id, first) ? 'timerRunning'
-        : hasOpenRequests(db, u.id, first) ? 'openRequests' : null
-      return {
-        ...base, state: blocker ? 'blocked' : 'ready', blocker, waitsFor, figures: view,
-        balance: waitsFor ? null : minutesBalance(db, u.id) + resultOf(figures),
-        daysLeft: waitsFor ? null : left - figures.unrecorded, canReopen: false, version: null,
-      }
-    }),
-  }
-}
-
-function defaultMonth(db: Db, today: string): string {
-  const thisMonth = firstOf(today)
-  let oldest: string | null = null
-  for (const u of db.users) {
-    const months = db.closings.filter((c) => c.userId === u.id && c.reopenedAt === null).map((c) => c.month).sort()
-    const next = months.length ? addMonths(months[months.length - 1], 1) : firstOf(countedFrom(u))
-    if (next >= thisMonth || !countedDays(next, u)) continue
-    if (!oldest || next < oldest) oldest = next
-  }
-  return oldest ?? addMonths(thisMonth, -1)
-}
-
-function closeOne(c: Ctx, personId: string, month: string): string | null {
-  if (lastOf(month) >= c.today) return 'monthNotOver'
-  const u = userOf(c.db, personId)
-  if (!u) return 'notFound'
-  if (!countedDays(month, u)) return month < firstOf(countedFrom(u)) ? 'beforeStart' : 'notEmployed'
-  if (closingOf(c.db, u.id, month)) return 'alreadyClosed'
-  if (earlierOpen(c.db, u, month)) return 'earlierOpen'
-  if (hasRunningTime(c.db, u.id, month)) return 'timerRunning'
-  if (hasOpenRequests(c.db, u.id, month)) return 'openRequests'
-  const f = figuresOf(c.db, u, month, c.today, c.now)!
-  const closing: Closing = {
-    ...f, unrecordedDates: [...f.unrecordedDates], id: crypto.randomUUID(), userId: u.id, result: resultOf(f), closedAt: c.now, closedBy: c.me.id,
-    reopenedAt: null, reopenedBy: null, reopenReason: null, version: 1,
-  }
-  c.db.closings.push(closing)
-  closingLines(c.db, closing, +1, c.me.id, c.now)
-  record(c.db, c.now, c.me.id, 'month', closing.id, 'closed', null, closingSnapshot(closing), u.id)
-  return null
-}
-
 const settlement: Record<string, Handler> = {
   mine: (c) => {
     const year = yearParam(c)
@@ -810,38 +739,6 @@ const settlement: Record<string, Handler> = {
       }),
     })).sort((a, b) => Number(b.isMe) - Number(a.isMe) || Number(b.isActive) - Number(a.isActive) || a.name.localeCompare(b.name))
     return ok({ year, months, people: rows })
-  },
-  overview: (c) => {
-    const raw = c.q.get('month')
-    const month = raw === null ? defaultMonth(c.db, c.today) : parseMonth(raw)
-    return month ? ok(overview(c.db, month, c.today, c.now)) : invalid('month', 'invalid')
-  },
-  close: (c) => {
-    const month = parseMonth(c.p[0])
-    if (!month) return invalid('month', 'invalid')
-    const people: unknown = c.body.people
-    if (!Array.isArray(people) || people.length === 0) return invalid('people', 'required')
-    const refused = [...new Set(people as string[])].flatMap((id) => {
-      const code = closeOne(c, id, month)
-      return code ? [{ personId: id, code }] : []
-    })
-    return ok({ overview: overview(c.db, month, c.today, c.now), refused })
-  },
-  reopen: (c) => {
-    const month = parseMonth(c.p[0])
-    if (!month) return invalid('month', 'invalid')
-    const reason = clean(c.body.reason)
-    if (!reason) return invalid('reason', 'required')
-    if (reason.length > 500) return invalid('reason', 'tooLong')
-    const closing = closingOf(c.db, c.body.personId, month)
-    if (!closing) return notFound
-    if (closing.version !== c.body.version) return conflict('changedMeanwhile')
-    if (c.db.closings.some((x) => x.userId === closing.userId && x.reopenedAt === null && x.month > month)) return conflict('laterClosed')
-    const before = closingSnapshot(closing)
-    Object.assign(closing, { reopenedAt: c.now, reopenedBy: c.me.id, reopenReason: reason, version: closing.version + 1 })
-    closingLines(c.db, closing, -1, c.me.id, c.now, 'reopened')
-    record(c.db, c.now, c.me.id, 'month', closing.id, 'reopened', before, null, closing.userId, reason)
-    return ok(overview(c.db, month, c.today, c.now))
   },
 }
 
@@ -1209,7 +1106,7 @@ const people: Record<string, Handler> = {
   },
 }
 
-// ---- Settings and history ----
+// ---- Settings ----
 
 const rulesView = (db: Db, r: Db['rules'][number]): RulesView => ({
   validFrom: r.validFrom, dailyMinutes: r.dailyMinutes, monthlyMinutes: r.monthlyMinutes, vacationDays: r.vacationDays,
@@ -1256,36 +1153,6 @@ const settings: Record<string, Handler> = {
     c.db.rules = c.db.rules.filter((r) => r !== rules)
     record(c.db, c.now, c.me.id, 'settings', rules.validFrom, 'removed', ruleSnapshot(rules), null)
     return ok(settingsView(c))
-  },
-  history: (c) => {
-    const person = c.q.get('person')
-    const entity = c.q.get('entity')
-    if (entity && !['time', 'absence', 'month', 'person', 'settings', 'task', 'check'].includes(entity)) return invalid('entity', 'invalid')
-    const rows = c.db.audit.filter((r) => (!person || r.personId === person) && (!entity || r.entity === entity)).sort((a, b) => b.id - a.id)
-    const pages = Math.max(1, Math.ceil(rows.length / 25))
-    const page = Math.min(Math.max(Number(c.q.get('page') ?? 1) || 1, 1), pages)
-    const shown = rows.slice((page - 1) * 25, page * 25)
-    const taskNames: Record<string, string> = {}
-    for (const row of shown) {
-      for (const snapshot of [row.old, row.new]) {
-        if (!snapshot || typeof snapshot !== 'object') continue
-        for (const field of ['taskId', 'parentId']) {
-          const id = (snapshot as Record<string, unknown>)[field]
-          const task = typeof id === 'number' ? c.db.tasks.find((t) => t.id === id) : undefined
-          if (task) {
-            const path = taskInfo(c.db, task).numberPath
-            taskNames[task.id] = path ? `${task.name} · ${path}` : task.name
-          }
-        }
-      }
-    }
-    return ok({
-      total: rows.length, page, pageSize: 25, tasks: taskNames,
-      rows: shown.map((r) => ({
-        id: r.id, at: iso(r.at), actor: nameOf(c.db, r.actorId) ?? '?', personId: r.personId, person: nameOf(c.db, r.personId),
-        entity: r.entity, entityId: r.entityId, action: r.action, old: r.old ?? null, new: r.new ?? null, reason: r.reason,
-      })),
-    })
   },
 }
 
@@ -1343,9 +1210,6 @@ const routes: Route[] = [
   ['POST', new RegExp(`^/admin/absences/${id}/cancel$`), adminAbsences.cancel, true],
   ['POST', new RegExp(`^/admin/absences/${id}/keep$`), adminAbsences.keep, true],
   ['GET', /^\/admin\/extra$/, settlement.team, true],
-  ['GET', /^\/admin\/months$/, settlement.overview, true],
-  ['POST', /^\/admin\/months\/([0-9-]+)\/close$/, settlement.close, true],
-  ['POST', /^\/admin\/months\/([0-9-]+)\/reopen$/, settlement.reopen, true],
   ['GET', /^\/admin\/checks$/, checks.team, true],
   ['POST', /^\/admin\/checks\/ignore$/, checks.ignoreAny, true],
   ['GET', /^\/admin\/reports$/, (c) => report(c, true), true],
@@ -1356,7 +1220,6 @@ const routes: Route[] = [
   ['PUT', new RegExp(`^/admin/people/${id}$`), people.change, true],
   ['PUT', new RegExp(`^/admin/people/${id}/opening$`), people.opening, true],
   ['POST', new RegExp(`^/admin/people/${id}/corrections$`), people.correct, true],
-  ['GET', /^\/admin\/history$/, settings.history, true],
   ['GET', /^\/admin\/settings$/, settings.list, true],
   ['PUT', /^\/admin\/settings$/, settings.set, true],
   ['DELETE', /^\/admin\/settings\/(\d{4}-\d{2}-\d{2})$/, settings.remove, true],

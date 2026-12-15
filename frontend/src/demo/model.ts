@@ -4,7 +4,7 @@
  */
 import type { AbsenceKind, AbsenceStatus, BalanceAccount, BalanceKind, CheckKind, TaskHit, UserRole } from '../api/client'
 import {
-  addDays, addMonths, boundsOf, countWorkdays, dayOf, firstOf, isWorkday, lastOf, maxDate, minDate, minutesBetween, yearOf,
+  addDays, boundsOf, countWorkdays, dayOf, firstOf, isWorkday, lastOf, maxDate, minDate, minutesBetween, yearOf,
 } from './calendar'
 
 export interface User {
@@ -270,24 +270,6 @@ export function figuresOf(db: Db, u: User, month: string, today: string, now: nu
   if (firstOf(month) > today || !days) return null
   const settledTo = lastOf(month) < today ? lastOf(month) : addDays(today, -1)
   return calculate(db, u, month, days[0], days[1], settledTo, now)
-}
-
-/** The earliest month before this one that counts for the person and is not closed. */
-export function earlierOpen(db: Db, u: User, month: string): string | null {
-  for (let m = firstOf(countedFrom(u)); m < firstOf(month); m = addMonths(m, 1)) {
-    if (countedDays(m, u) && !closingOf(db, u.id, m)) return m
-  }
-  return null
-}
-
-export function hasRunningTime(db: Db, userId: string, month: string): boolean {
-  const end = boundsOf(lastOf(month))[1]
-  return entriesOf(db, userId).some((e) => e.endedAt === null && e.startedAt < end)
-}
-
-export function hasOpenRequests(db: Db, userId: string, month: string): boolean {
-  return db.absences.some((a) => a.userId === userId && (a.status === 'pending' || a.status === 'cancelRequested')
-    && a.firstDay <= lastOf(month) && a.lastDay >= firstOf(month))
 }
 
 const linesOf = (db: Db, userId: string, account: BalanceAccount) => db.lines.filter((l) => l.userId === userId && l.account === account)
