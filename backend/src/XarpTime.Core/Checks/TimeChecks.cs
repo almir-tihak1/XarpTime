@@ -82,7 +82,7 @@ public static class TimeChecks
         if (from > to) return findings;
         var start = WorkCalendar.BoundsOf(from).Start;
 
-        // Entries that began before the first open day lie in a closed month and cannot change any more.
+        // Only entries that begin inside the period are checked.
         foreach (var entry in entries.Where(e => e.StartedAt >= start))
         {
             var day = WorkCalendar.DayOf(entry.StartedAt);

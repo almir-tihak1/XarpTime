@@ -1,10 +1,8 @@
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using XarpTime.Core.Absences;
-using XarpTime.Core.Audit;
 using XarpTime.Core.Balances;
 using XarpTime.Core.Checks;
-using XarpTime.Core.Settlement;
 using XarpTime.Core.Tasks;
 using XarpTime.Core.Time;
 using XarpTime.Core.Users;
@@ -23,11 +21,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
 
     public DbSet<BalanceEntry> BalanceEntries => Set<BalanceEntry>();
 
-    public DbSet<MonthClosing> MonthClosings => Set<MonthClosing>();
-
     public DbSet<IgnoredCheck> IgnoredChecks => Set<IgnoredCheck>();
-
-    public DbSet<AuditEntry> AuditLog => Set<AuditEntry>();
 
     /// <summary>The working rules over time: hours a day, the monthly norm, vacation days for new people.</summary>
     public DbSet<RuleSet> Rules => Set<RuleSet>();
@@ -137,54 +131,21 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entry.ToTable("balance_entries", t =>
             {
                 t.HasCheckConstraint("ck_balance_entries_account", "account in ('Days', 'Minutes')");
-                t.HasCheckConstraint("ck_balance_entries_kind", "kind in ('Opening', 'Yearly', 'Vacation', 'Month', 'Correction')");
+                t.HasCheckConstraint("ck_balance_entries_kind", "kind in ('Opening', 'Yearly', 'Vacation', 'Correction')");
             });
             entry.Property(e => e.Id).UseIdentityAlwaysColumn();
             entry.Property(e => e.Account).HasConversion<string>().HasMaxLength(10);
             entry.Property(e => e.Kind).HasConversion<string>().HasMaxLength(20);
             entry.Property(e => e.Amount).HasPrecision(9, 2);
-            entry.Property(e => e.Note).HasMaxLength(500);
+            entry.Property(e => e.Note).HasMaxLength(BalanceEntry.NoteMax);
             entry.HasOne<User>().WithMany().HasForeignKey(e => e.UserId).OnDelete(DeleteBehavior.Restrict);
             entry.HasOne<User>().WithMany().HasForeignKey(e => e.CreatedBy).OnDelete(DeleteBehavior.Restrict);
             entry.HasOne<Absence>().WithMany().HasForeignKey(e => e.AbsenceId).OnDelete(DeleteBehavior.Restrict);
-            entry.HasOne<MonthClosing>().WithMany().HasForeignKey(e => e.MonthClosingId).OnDelete(DeleteBehavior.Restrict);
             entry.HasIndex(e => new { e.UserId, e.Account, e.Date });
             entry.HasIndex(e => e.AbsenceId);
-            entry.HasIndex(e => e.MonthClosingId);
             // The yearly days are added once per person and year, even when two requests ask at the same moment.
             entry.HasIndex(e => new { e.UserId, e.Account, e.Date }, "ux_balance_entries_yearly").IsUnique().HasFilter("kind = 'Yearly'")
                 .HasDatabaseName("ux_balance_entries_yearly");
-        });
-
-        model.Entity<MonthClosing>(closing =>
-        {
-            closing.ToTable("month_closings", t =>
-            {
-                t.HasCheckConstraint("ck_month_closings_month", "extract(day from month) = 1");
-                t.HasCheckConstraint("ck_month_closings_counted",
-                    "counted_from >= month and counted_to >= counted_from and counted_to < month + interval '1 month'");
-                t.HasCheckConstraint("ck_month_closings_result", "result_minutes = worked_minutes + recognized_minutes - norm_minutes");
-                t.HasCheckConstraint("ck_month_closings_figures",
-                    "workdays >= 0 and norm_minutes >= 0 and worked_minutes >= 0 and recognized_minutes >= 0 and unrecorded_days >= 0");
-                t.HasCheckConstraint("ck_month_closings_reopened",
-                    "(reopened_at is null and reopened_by is null and reopen_reason is null) " +
-                    "or (reopened_at is not null and reopened_by is not null and length(btrim(reopen_reason)) > 0)");
-            });
-            closing.Property(c => c.VacationDays).HasPrecision(5, 1);
-            closing.Property(c => c.SickDays).HasPrecision(5, 1);
-            closing.Property(c => c.PaidLeaveDays).HasPrecision(5, 1);
-            closing.Property(c => c.UnpaidDays).HasPrecision(5, 1);
-            closing.Property(c => c.UnrecordedDays).HasPrecision(5, 1);
-            closing.Property(c => c.ReopenReason).HasMaxLength(MonthClosing.ReasonMax);
-            closing.Property(c => c.Version).IsRowVersion();
-            closing.Ignore(c => c.IsActive);
-            closing.HasOne<User>().WithMany().HasForeignKey(c => c.UserId).OnDelete(DeleteBehavior.Restrict);
-            closing.HasOne<User>().WithMany().HasForeignKey(c => c.ClosedBy).OnDelete(DeleteBehavior.Restrict);
-            closing.HasOne<User>().WithMany().HasForeignKey(c => c.ReopenedBy).OnDelete(DeleteBehavior.Restrict);
-            // A month is closed at most once at a time per person. A reopened one stays as history.
-            closing.HasIndex(c => new { c.UserId, c.Month }).IsUnique().HasFilter("reopened_at is null").HasDatabaseName("ux_month_closings_active");
-            closing.HasIndex(c => c.Month);
-            // Closed months refuse changes to time and absences: triggers in the migration.
         });
 
         model.Entity<IgnoredCheck>(check =>
@@ -208,20 +169,6 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             rules.HasKey(r => r.ValidFrom);
             rules.Property(r => r.VacationDays).HasPrecision(4, 1);
             rules.HasOne<User>().WithMany().HasForeignKey(r => r.CreatedBy).OnDelete(DeleteBehavior.Restrict);
-        });
-
-        model.Entity<AuditEntry>(entry =>
-        {
-            entry.ToTable("audit_log");
-            entry.Property(e => e.Id).UseIdentityAlwaysColumn();
-            entry.Property(e => e.Entity).HasMaxLength(40);
-            entry.Property(e => e.EntityId).HasMaxLength(80);
-            entry.Property(e => e.Action).HasMaxLength(40);
-            entry.Property(e => e.Reason).HasMaxLength(AuditEntry.ReasonMax);
-            entry.HasOne<User>().WithMany().HasForeignKey(e => e.ActorId).OnDelete(DeleteBehavior.Restrict);
-            entry.HasOne<User>().WithMany().HasForeignKey(e => e.SubjectUserId).OnDelete(DeleteBehavior.Restrict);
-            entry.HasIndex(e => new { e.Entity, e.EntityId });
-            entry.HasIndex(e => e.At);
         });
     }
 }

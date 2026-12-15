@@ -43,9 +43,9 @@ export function VacationPage() {
       <Balance balance={mine.data.balance} />
       <div className={css.grid}>
         <TeamCalendar today={today} picking={{ onPick: pick, from: range.from, to: range.to }} />
-        <AbsenceForm balance={mine.data.balance} isAdmin={isAdmin} closedThrough={mine.data.closedThrough} range={range} onRange={setRange} />
+        <AbsenceForm balance={mine.data.balance} isAdmin={isAdmin} range={range} onRange={setRange} />
       </div>
-      <MyAbsences absences={mine.data.absences} isAdmin={isAdmin} closedThrough={mine.data.closedThrough} />
+      <MyAbsences absences={mine.data.absences} isAdmin={isAdmin} />
     </>
   )
 }
@@ -53,7 +53,7 @@ export function VacationPage() {
 function Balance({ balance }: { balance: DaysBalance }) {
   const { t } = useTranslation()
   const { year, left, carriedOver, allowance, planned, requested, unrecorded } = balance
-  // Workdays without any entry in closed months took vacation days too.
+  // Workdays without any entry in finished months took vacation days too.
   const taken = balance.taken + unrecorded
   const total = Math.max(carriedOver + allowance, taken + planned + requested, 1)
   const share = (days: number) => `${Math.max(0, (days / total) * 100)}%`

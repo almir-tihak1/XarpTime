@@ -37,8 +37,6 @@ export function useTimeProblem() {
   const { t, i18n } = useTranslation()
   return (error: unknown) => {
     if (error instanceof ApiError) {
-      // A change to someone else's time needs a reason.
-      if (error.field === 'reason') return t(error.code === 'tooLong' ? 'hours.other.reasonTooLong' : 'hours.other.reasonMissing')
       if (error.code && i18n.exists(`hours.error.${error.code}`)) return t(`hours.error.${error.code}`)
       if (error.status === 404) return t('hours.error.gone')
     }

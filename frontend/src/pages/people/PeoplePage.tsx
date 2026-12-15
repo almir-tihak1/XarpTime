@@ -9,7 +9,7 @@ import { formatDateTime } from '../../i18n/format'
 import { parseHours, useRules } from '../../rules/rules'
 import { signedHm, tone } from '../../settlement/settlement'
 import { useToast } from '../../shell/useToast'
-import { addDays, companyClock, dateWithYear, hm } from '../../time/time'
+import { companyClock, dateWithYear, hm } from '../../time/time'
 import { MessagePage } from '../MessagePage'
 import { PageHeader } from '../PageHeader'
 import css from './PeoplePage.module.css'
@@ -241,8 +241,8 @@ function PersonPage({ id }: { id: string }) {
           <small>{p.openingDate ? t('people.countedOpening') : t('people.countedEmployed')}</small>
         </div>
         <div>
-          <span className="lbl">{t('people.closedThrough')}</span>
-          <b>{p.closedThrough ? dateWithYear(p.closedThrough) : '—'}</b>
+          <span className="lbl">{t('people.signIn')}</span>
+          <b>{p.hasSignedIn ? t('people.signInYes') : t('people.signInNo')}</b>
           <small>{p.hasSignedIn ? t('people.signedIn') : t('people.notSignedIn')}</small>
         </div>
       </div>
@@ -425,7 +425,7 @@ function Correction({ person }: { person: PersonView }) {
           <span className="lbl">{t('people.correction.date')}</span>
           <input
             className="input num" type="date" required value={date} max={today}
-            min={person.closedThrough && addDays(person.closedThrough, 1) > person.countedFrom ? addDays(person.closedThrough, 1) : person.countedFrom}
+            min={person.countedFrom}
             onChange={(e) => setDate(e.target.value)}
           />
         </label>

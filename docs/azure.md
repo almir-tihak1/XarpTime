@@ -156,7 +156,7 @@ A restore always creates a **new** server next to the old one; the old one stays
    az webapp restart --resource-group xarp-time --name <name>
    ```
 
-4. Check in the app that the data is from the chosen moment: Radno vrijeme, Historija, Osobe.
+4. Check in the app that the data is from the chosen moment: Radno vrijeme, Prekovremeni, Osobe.
 5. After a few days, when everything is fine, remove the lock of the old server and delete it.
 
 Forms that were open in a browser during the restore may answer "changed meanwhile": PostgreSQL gives the restored
@@ -167,7 +167,7 @@ rows new version numbers. Reloading the page is enough.
 Restoring is tried before the app goes live, and then twice a year:
 
 1. Restore to a moment about an hour ago, as above (points 1–3).
-2. Compare a few things with what you remember: last week's hours of two people, the last entries in Historija,
+2. Compare a few things with what you remember: last week's hours of two people, the last requests in Zahtjevi,
    the number of tasks.
 3. Point the app back at the old server (remove `databaseServerName` from `main.bicepparam`, run step 3, restart),
    then delete the restored server. Do this outside working hours: while the app points at the restored server,
@@ -200,7 +200,7 @@ database the app uses (stop the app first).
 | "Prijava kod Microsofta nije završena" | The redirect URI in Entra ID must be exactly `signInRedirectUri`; the client secret must not be expired; `entraTenantId` must be the company's directory. |
 | "Ovaj Microsoft nalog nije dodan u aplikaciju" | Add the person under **Osobe** with exactly the e-mail of their Microsoft account. |
 | "Tvoj pristup je isključen" | The person is switched off under **Osobe**. |
-| "Ova e-mail adresa je već povezana s drugim Microsoft nalogom" | Another Microsoft account is already linked to this person. Check in Historija (Osoba, "Povezan Microsoft nalog"). |
+| "Ova e-mail adresa je već povezana s drugim Microsoft nalogom" | Another Microsoft account is already linked to this person: under **Osobe**, the person's Microsoft prijava says "Povezan". |
 | Database connection errors about certificates | The app checks the database server's certificate (`SSL Mode=VerifyFull` in `main.bicep`). If Azure changed its certificates, update the app's image (a restart) or, for the time being, use `SSL Mode=Require`. |
 
 ## Security, as checked in phase 7

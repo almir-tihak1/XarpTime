@@ -4,7 +4,7 @@
  */
 import type { AbsenceKind, AbsenceStatus, BalanceAccount, BalanceKind, CheckKind, TaskHit, UserRole } from '../api/client'
 import {
-  addDays, boundsOf, countWorkdays, dayOf, firstOf, isWorkday, lastOf, maxDate, minDate, minutesBetween, yearOf,
+  addDays, addMonths, boundsOf, countWorkdays, dayOf, firstOf, isWorkday, lastOf, maxDate, minDate, minutesBetween, yearOf,
 } from './calendar'
 
 export interface User {
@@ -40,27 +40,17 @@ export interface Figures {
   vacation: number; sick: number; paidLeave: number; unpaid: number; unrecorded: number; unrecordedDates: string[]
 }
 
-export interface Closing extends Figures {
-  id: string; userId: string; result: number; closedAt: number; closedBy: string
-  reopenedAt: number | null; reopenedBy: string | null; reopenReason: string | null; version: number
-}
-
 export interface Rules {
   validFrom: string; dailyMinutes: number; monthlyMinutes: number; vacationDays: number; createdAt: number; createdBy: string | null
 }
 
 export interface Ignored { userId: string; key: string; by: string; at: number }
 
-export interface Audit {
-  id: number; at: number; actorId: string; personId: string | null; entity: string; entityId: string; action: string
-  old: unknown; new: unknown; reason: string | null
-}
-
 export interface Db {
   seededOn: string
-  users: User[]; tasks: Task[]; entries: Entry[]; absences: Absence[]; lines: Line[]; closings: Closing[]
-  rules: Rules[]; ignored: Ignored[]; audit: Audit[]
-  nextLine: number; nextTask: number; nextAudit: number
+  users: User[]; tasks: Task[]; entries: Entry[]; absences: Absence[]; lines: Line[]
+  rules: Rules[]; ignored: Ignored[]
+  nextLine: number; nextTask: number
 }
 
 export const beginning = '2000-01-01'
@@ -84,11 +74,6 @@ export function countedDays(month: string, u: User): [string, string] | null {
   const from = maxDate(firstOf(month), countedFrom(u))
   const to = u.employedTo && u.employedTo < lastOf(month) ? u.employedTo : lastOf(month)
   return to >= from ? [from, to] : null
-}
-
-export function record(db: Db, at: number, actorId: string, entity: string, entityId: string | number, action: string,
-  old: unknown, now: unknown, personId: string | null = null, reason: string | null = null) {
-  db.audit.push({ id: db.nextAudit++, at, actorId, personId, entity, entityId: String(entityId), action, old, new: now, reason })
 }
 
 export function addLine(db: Db, line: Omit<Line, 'id'>) {
@@ -218,19 +203,8 @@ export function inListOrder(tasks: Task[], newestFirst: boolean): Task[] {
 
 // ---- Settlement ----
 
-export function closingOf(db: Db, userId: string, month: string): Closing | null {
-  return db.closings.find((c) => c.userId === userId && c.month === firstOf(month) && c.reopenedAt === null) ?? null
-}
-
-/** The last day of the last closed month: every day up to it is closed. */
-export function closedThrough(db: Db, userId: string): string | null {
-  const months = db.closings.filter((c) => c.userId === userId && c.reopenedAt === null).map((c) => c.month).sort()
-  return months.length ? lastOf(months[months.length - 1]) : null
-}
-
-export function stateOf(db: Db, userId: string, month: string, today: string): 'running' | 'waiting' | 'closed' {
-  return closingOf(db, userId, month) ? 'closed' : lastOf(month) < today ? 'waiting' : 'running'
-}
+/** Finished once its last day is over; until then running. */
+export const stateOf = (month: string, today: string): 'running' | 'finished' => (lastOf(month) < today ? 'finished' : 'running')
 
 /** A month worked out from the time: the norm, what was worked and recognized, absences and days without time. */
 export function calculate(db: Db, u: User, month: string, from: string, to: string, settledTo: string, now: number): Figures {
@@ -262,35 +236,45 @@ export function calculate(db: Db, u: User, month: string, from: string, to: stri
 
 export const resultOf = (f: Figures): number => f.worked + f.recognized - f.norm
 
-/** As closed, or worked out now. Null when no day of the month counts or it has not started. */
+/** Worked out from the time now. Null when no day of the month counts or it has not started. */
 export function figuresOf(db: Db, u: User, month: string, today: string, now: number): Figures | null {
-  const closing = closingOf(db, u.id, month)
-  if (closing) return closing
   const days = countedDays(month, u)
   if (firstOf(month) > today || !days) return null
   const settledTo = lastOf(month) < today ? lastOf(month) : addDays(today, -1)
   return calculate(db, u, month, days[0], days[1], settledTo, now)
 }
 
-const linesOf = (db: Db, userId: string, account: BalanceAccount) => db.lines.filter((l) => l.userId === userId && l.account === account)
+/** The person's finished months that count, oldest first; with `before` (a first of month), only those before it. */
+export function finishedMonths(db: Db, u: User, now: number, before?: string): Figures[] {
+  const today = dayOf(now)
+  const end = before && before < firstOf(today) ? before : firstOf(today)
+  const months: Figures[] = []
+  for (let month = firstOf(countedFrom(u)); month < end; month = addMonths(month, 1)) {
+    const f = figuresOf(db, u, month, today, now)
+    if (f) months.push(f)
+  }
+  return months
+}
 
-/** The hours account in minutes: every line, or only those dated before a day. */
-export const minutesBalance = (db: Db, userId: string, before?: string): number =>
-  linesOf(db, userId, 'minutes').filter((l) => !before || l.date < before).reduce((sum, l) => sum + l.amount, 0)
+const linesOf = (db: Db, userId: string, account: BalanceAccount) => db.lines.filter((l) => l.userId === userId && l.account === account)
+const sum = (numbers: number[]) => numbers.reduce((total, n) => total + n, 0)
+
+/** The hours account in minutes: opening balance, corrections and finished months; with `before`, what is dated before it. */
+export const minutesBalance = (db: Db, u: User, now: number, before?: string): number =>
+  sum(linesOf(db, u.id, 'minutes').filter((l) => !before || l.date < before).map((l) => l.amount))
+  + sum(finishedMonths(db, u, now, before).map(resultOf))
 
 export const openingMinutes = (db: Db, userId: string): number =>
-  linesOf(db, userId, 'minutes').filter((l) => l.kind === 'opening').reduce((sum, l) => sum + l.amount, 0)
+  sum(linesOf(db, userId, 'minutes').filter((l) => l.kind === 'opening').map((l) => l.amount))
 
-export const minutesInYear = (db: Db, userId: string, year: number): number =>
-  linesOf(db, userId, 'minutes').filter((l) => l.kind !== 'opening' && yearOf(l.date) === year).reduce((sum, l) => sum + l.amount, 0)
+/** What the year added to the hours account: its finished months and the corrections dated in it. */
+export const minutesInYear = (db: Db, u: User, year: number, now: number): number =>
+  sum(linesOf(db, u.id, 'minutes').filter((l) => l.kind !== 'opening' && yearOf(l.date) === year).map((l) => l.amount))
+  + sum(finishedMonths(db, u, now).filter((f) => yearOf(f.month) === year).map(resultOf))
 
-/** The lines a closed month puts on the accounts (+1), or takes back when it is reopened (−1). */
-export function closingLines(db: Db, c: Closing, sign: number, actor: string, at: number, note: string | null = null) {
-  addLine(db, { userId: c.userId, account: 'minutes', kind: 'month', date: c.month, amount: sign * c.result, note, createdAt: at, createdBy: actor })
-  if (c.unrecorded !== 0) {
-    addLine(db, { userId: c.userId, account: 'days', kind: 'month', date: c.month, amount: -sign * c.unrecorded, note, createdAt: at, createdBy: actor })
-  }
-}
+/** The vacation days that working days without any entry took in finished months, all or before a first of month. */
+export const unrecordedDays = (db: Db, u: User, now: number, before?: string): number =>
+  sum(finishedMonths(db, u, now, before).map((f) => f.unrecorded))
 
 // ---- Vacation days ----
 
@@ -310,9 +294,10 @@ export function addYearlyDays(db: Db, u: User, upToYear: number, at: number) {
   }
 }
 
+/** The vacation days account: every line, less the days without entries of finished months. */
 export function daysLeft(db: Db, u: User, year: number, at: number): number {
   addYearlyDays(db, u, year, at)
-  return linesOf(db, u.id, 'days').reduce((sum, l) => sum + l.amount, 0)
+  return sum(linesOf(db, u.id, 'days').map((l) => l.amount)) - unrecordedDays(db, u, at)
 }
 
 /** The lines that take an approved vacation's days off (−1) or give them back (+1), one per calendar year. */
@@ -355,17 +340,16 @@ export const keyOf = (f: Finding): string => `${pascal(f.kind)}:${f.entryId ?? f
 
 export const severityOf = (kind: CheckKind): 'error' | 'warning' => (kind === 'noTask' || kind === 'running' ? 'error' : 'warning')
 
-/** The days that can still change: after the last closed month, at most a year back, up to today or the last day of work. */
-export function openDays(db: Db, u: User, today: string): [string, string] {
-  const closed = closedThrough(db, u.id)
-  const from = maxDate(countedFrom(u), closed ? addDays(closed, 1) : countedFrom(u), addDays(today, -366))
+/** The days that are checked: from the first counted day, at most a year back, up to today or the last day of work. */
+export function openDays(u: User, today: string): [string, string] {
+  const from = maxDate(countedFrom(u), addDays(today, -366))
   const to = u.employedTo && u.employedTo < today ? u.employedTo : today
   return [from, to]
 }
 
 export function runChecks(db: Db, u: User, now: number): Finding[] {
   const today = dayOf(now)
-  const [from, to] = openDays(db, u, today)
+  const [from, to] = openDays(u, today)
   const findings: Finding[] = []
   if (from > to) return findings
   const start = boundsOf(from)[0]

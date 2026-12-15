@@ -2,7 +2,6 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
-using XarpTime.Api.Audit;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
 using XarpTime.Api.Features.Settlement;
@@ -98,13 +97,11 @@ public static class CheckEndpoints
             var run = await RunAsync(db, [user], now, cancel);
             if (!run.Findings.Any(f => f.Finding.Key == key)) return TypedResults.NotFound();
             db.IgnoredChecks.Add(new IgnoredCheck { UserId = person, Key = key, IgnoredBy = actor, IgnoredAt = now });
-            db.Record(clock, actor, "check", key, "ignored", null, null, person);
         }
         else
         {
             if (existing is null) return TypedResults.NoContent();
             db.IgnoredChecks.Remove(existing);
-            db.Record(clock, actor, "check", key, "restored", new { existing.IgnoredBy, existing.IgnoredAt }, null, person);
         }
 
         try
@@ -123,17 +120,15 @@ public static class CheckEndpoints
     private sealed record Run(List<OpenDays> People, List<(Guid Person, Finding Finding)> Findings, List<TimeEntry> Entries);
 
     /// <summary>
-    /// Checks each person's open days: from the first day after the last closed month (or their first counted day,
-    /// and at most a year back) to today or their last day of work.
+    /// Checks each person's days: from their first counted day, at most a year back, to today or their last day of work.
     /// </summary>
     private static async Task<Run> RunAsync(AppDbContext db, List<User> users, Instant now, CancellationToken cancel)
     {
         var today = WorkCalendar.DayOf(now);
         var people = CountedPerson.Of(users);
-        var closed = await SettlementBook.ClosedThroughAsync(db, people.Select(p => p.Id).ToList(), cancel);
         var open = people.Select(p =>
         {
-            var from = Latest(p.Start, closed.TryGetValue(p.Id, out var last) ? last.PlusDays(1) : p.Start, today.PlusDays(-DaysBackMax));
+            var from = Latest(p.Start, today.PlusDays(-DaysBackMax));
             var to = p.User.EmployedTo is { } end && end < today ? end : today;
             return new OpenDays(p, from, to);
         }).ToList();

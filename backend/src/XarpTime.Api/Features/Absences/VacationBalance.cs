@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using XarpTime.Api.Data;
+using XarpTime.Api.Features.Settlement;
 using XarpTime.Core.Absences;
 using XarpTime.Core.Balances;
 using XarpTime.Core.Users;
@@ -11,12 +12,12 @@ namespace XarpTime.Api.Features.Absences;
 /// A person's vacation days this year. <paramref name="Left"/> is what stays once every approved vacation is taken,
 /// and may be below zero. <paramref name="Taken"/> and <paramref name="Planned"/> are approved vacation days before
 /// today (this year) and from today on; <paramref name="Requested"/> waits for an admin. <paramref name="Unrecorded"/>
-/// are the days off without any entry that closed months of this year took.
+/// are the days off without any entry that finished months of this year took.
 /// </summary>
 public record DaysBalance(
     int Year, decimal Left, decimal CarriedOver, decimal Allowance, decimal Taken, decimal Planned, decimal Requested, decimal Unrecorded);
 
-/// <summary>The vacation days account: the yearly days, approved vacations and closed months.</summary>
+/// <summary>The vacation days account: the yearly days, approved vacations and days without entries in finished months.</summary>
 public static class VacationBalance
 {
     /// <summary>
@@ -95,29 +96,34 @@ public static class VacationBalance
                 && (a.Status == AbsenceStatus.Pending || a.Status == AbsenceStatus.Approved || a.Status == AbsenceStatus.CancelRequested))
             .ToListAsync(cancel);
 
+        var book = await SettlementBook.LoadAsync(db, [CountedPerson.Of(user)], now, cancel);
+
         var yearStart = new LocalDate(today.Year, 1, 1);
         var approved = vacations.Where(a => a.IsApproved).ToList();
         return new DaysBalance(
             today.Year,
-            Left: lines.Sum(l => l.Amount),
-            CarriedOver: lines.Where(l => l.Date < yearStart).Sum(l => l.Amount),
+            Left: lines.Sum(l => l.Amount) - book.UnrecordedDays(user.Id),
+            CarriedOver: lines.Where(l => l.Date < yearStart).Sum(l => l.Amount) - book.UnrecordedDays(user.Id, before: yearStart),
             Allowance: lines.Where(l => l.Kind == BalanceKind.Yearly && l.Date.Year == today.Year).Sum(l => l.Amount),
             Taken: approved.Sum(a => a.DaysIn(yearStart, today.PlusDays(-1))),
             Planned: approved.Sum(a => a.DaysIn(today, a.LastDay)),
             Requested: vacations.Where(a => a.Status == AbsenceStatus.Pending).Sum(a => a.Days),
-            Unrecorded: -lines.Where(l => l.Kind == BalanceKind.Month && l.Date.Year == today.Year).Sum(l => l.Amount));
+            Unrecorded: book.UnrecordedDaysIn(user.Id, today.Year));
     }
 
     /// <summary>Days left for each person, as in <see cref="DaysBalance.Left"/>.</summary>
     public static async Task<Dictionary<Guid, decimal>> LeftAsync(AppDbContext db, IEnumerable<User> users, int year, Instant now, CancellationToken cancel)
     {
         var people = users.ToList();
-        foreach (var user in people) await AddYearlyDaysAsync(db, user, year, now, cancel);
-        var ids = people.Select(u => u.Id).ToList();
-        var sums = await db.BalanceEntries.AsNoTracking()
-            .Where(e => ids.Contains(e.UserId) && e.Account == BalanceAccount.Days)
-            .GroupBy(e => e.UserId).Select(g => new { g.Key, Sum = g.Sum(e => e.Amount) }).ToListAsync(cancel);
-        return ids.ToDictionary(id => id, id => sums.FirstOrDefault(s => s.Key == id)?.Sum ?? 0);
+        var book = await BookAsync(db, people, year, now, cancel);
+        return people.ToDictionary(u => u.Id, u => book.DaysLeft(u.Id));
+    }
+
+    /// <summary>Both accounts of some people, with the yearly days up to <paramref name="year"/> added first.</summary>
+    public static async Task<SettlementBook> BookAsync(AppDbContext db, IReadOnlyCollection<User> users, int year, Instant now, CancellationToken cancel)
+    {
+        foreach (var user in users) await AddYearlyDaysAsync(db, user, year, now, cancel);
+        return await SettlementBook.LoadAsync(db, CountedPerson.Of(users), now, cancel);
     }
 
     /// <summary>

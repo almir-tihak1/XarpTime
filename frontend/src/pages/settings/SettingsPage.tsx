@@ -88,9 +88,7 @@ function useSettingsChange<T>(action: (value: T) => Promise<SettingsView>, done:
 function RulesForm({ view, current }: { view: SettingsView; current: RulesView }) {
   const { t } = useTranslation()
   const toast = useToast()
-  const firstMonth = view.firstOpen.slice(0, 7)
-  const nextMonth = addMonths(monthStart(view.today), 1).slice(0, 7)
-  const [month, setMonth] = useState(nextMonth > firstMonth ? nextMonth : firstMonth)
+  const [month, setMonth] = useState(addMonths(monthStart(view.today), 1).slice(0, 7))
   const [daily, setDaily] = useState(hm(current.dailyMinutes))
   const [monthly, setMonthly] = useState(hm(current.monthlyMinutes))
   const [vacation, setVacation] = useState(String(current.vacationDays))
@@ -110,11 +108,11 @@ function RulesForm({ view, current }: { view: SettingsView; current: RulesView }
   return (
     <section className="card" aria-labelledby="rules-title">
       <h2 id="rules-title">{t('settings.change')}</h2>
-      <p className="sub">{t('settings.changeSub', { month: monthTitle(view.firstOpen) })}</p>
+      <p className="sub">{t('settings.changeSub')}</p>
       <form className={css.form} onSubmit={submit}>
         <label className="field">
           <span className="lbl">{t('settings.validFrom')}</span>
-          <input className="input num" type="month" required min={firstMonth} value={month} onChange={(e) => setMonth(e.target.value)} />
+          <input className="input num" type="month" required value={month} onChange={(e) => setMonth(e.target.value)} />
         </label>
         <label className="field">
           <span className="lbl">{t('settings.dailyInput')}</span>
@@ -148,7 +146,7 @@ function Versions({ view, current }: { view: SettingsView; current: RulesView })
       <p className="sub">{t('settings.versionsSub')}</p>
       <ul className={css.versions}>
         {view.versions.map((v) => {
-          const canRemove = v !== first && v.validFrom >= view.firstOpen
+          const canRemove = v !== first
           return (
             <li key={v.validFrom} className={v === current ? css.now : undefined}>
               <div className={css.when}>

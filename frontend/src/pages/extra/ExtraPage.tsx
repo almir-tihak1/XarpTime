@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next'
 import { api, type HoursAccount, type MonthView, type TeamHours } from '../../api/client'
 import { useMe } from '../../auth/useMe'
 import { useRuleNumbers } from '../../rules/rules'
-import { formatDateTime } from '../../i18n/format'
 import { monthPill, settlementKeys, signedHm, tone, useAbsenceSummary } from '../../settlement/settlement'
 import { Unrecorded } from '../../settlement/Unrecorded'
 import { companyClock, dateWithYear, hm, monthEnd, monthName, monthTitle, shortDate } from '../../time/time'
@@ -13,8 +12,8 @@ import { PageHeader } from '../PageHeader'
 import css from './ExtraPage.module.css'
 
 /**
- * The hours account: every month against the norm, what is already on the account and what still waits for an admin.
- * Admins also see everyone's months.
+ * The hours account: every month against the norm. Finished months are on the account; the running month counts once
+ * it is over. Admins also see everyone's months.
  */
 export function ExtraPage() {
   const { t } = useTranslation()
@@ -64,8 +63,6 @@ export function ExtraPage() {
 function Balance({ account }: { account: HoursAccount }) {
   const { t } = useTranslation()
   const running = account.months.find((m) => m.state === 'running')
-  const waiting = account.months.filter((m) => m.state === 'waiting')
-  const waitingSum = waiting.reduce((sum, m) => sum + m.result, 0)
   const counted = running ? running.worked + running.recognized : 0
   const left = running ? running.norm - counted : 0
   return (
@@ -73,7 +70,7 @@ function Balance({ account }: { account: HoursAccount }) {
       <div className={css.main}>
         <span className="lbl">{t('extra.balance')}</span>
         <b>{signedHm(account.balance)} h</b>
-        <small>{account.closedThrough ? t('extra.balanceNote', { date: dateWithYear(account.closedThrough) }) : t('extra.balanceNone')}</small>
+        <small>{t('extra.balanceNote')}</small>
       </div>
       <div>
         <span className="lbl">{t('extra.yearResult', { year: account.year })}</span>
@@ -89,11 +86,6 @@ function Balance({ account }: { account: HoursAccount }) {
           </small>
         </div>
       )}
-      <div>
-        <span className="lbl">{t('extra.waiting')}</span>
-        <b style={{ color: waiting.length ? tone(waitingSum) : undefined }}>{waiting.length ? signedHm(waitingSum) : '—'}</b>
-        <small>{waiting.length ? t('extra.waitingNote', { n: waiting.length }) : t('extra.waitingNone')}</small>
-      </div>
       <div>
         <span className="lbl">{t('extra.opening')}</span>
         <b>{signedHm(account.opening)}</b>
@@ -127,7 +119,7 @@ function Months({ account }: { account: HoursAccount }) {
             </thead>
             <tbody>
               {account.months.map((m) => (
-                <tr key={m.month} className={m.state === 'closed' ? undefined : css.open}>
+                <tr key={m.month} className={m.state === 'finished' ? undefined : css.open}>
                   <th scope="row">
                     <span className={css.monthName}>{monthName(m.month)}</span>
                     <small className={css.detail}>
@@ -142,10 +134,7 @@ function Months({ account }: { account: HoursAccount }) {
                   <td className={`num ${css.number}`}>{m.balanceAfter == null ? '—' : signedHm(m.balanceAfter)}</td>
                   <td className={css.away}>{away(m) || '—'}</td>
                   <td><Unrecorded month={m} /></td>
-                  <td>
-                    <span className={`pill ${monthPill(m.state)}`}>{t(`extra.state.${m.state}`)}</span>
-                    {m.closedBy && m.closedAt && <small className={css.detail}>{t('extra.closedBy', { name: m.closedBy, date: formatDateTime(m.closedAt) })}</small>}
-                  </td>
+                  <td><span className={`pill ${monthPill(m.state)}`}>{t(`extra.state.${m.state}`)}</span></td>
                 </tr>
               ))}
             </tbody>
@@ -159,7 +148,7 @@ function Months({ account }: { account: HoursAccount }) {
 /** A month the person started or left in: only some of its days count. */
 const isPartial = (m: MonthView) => m.from !== m.month || m.to !== monthEnd(m.month)
 
-/** Everyone's month results. Months not closed yet are shown pale: they are not on the account yet. */
+/** Everyone's month results. The running month is shown pale: it is not on the account yet. */
 function Team({ team }: { team: TeamHours }) {
   const { t } = useTranslation()
   // Months before anyone's opening balance stay out.
@@ -191,7 +180,7 @@ function Team({ team }: { team: TeamHours }) {
                   if (!cell) return <td key={month} className={`num ${css.number} ${css.none}`}>·</td>
                   return (
                     <td
-                      key={month} className={`num ${css.number} ${cell.state === 'closed' ? '' : css.pale}`} style={{ color: tone(cell.result) }}
+                      key={month} className={`num ${css.number} ${cell.state === 'finished' ? '' : css.pale}`} style={{ color: tone(cell.result) }}
                       title={`${monthTitle(month)}: ${t(`extra.state.${cell.state}`)}`}
                     >
                       {signedHm(cell.result)}

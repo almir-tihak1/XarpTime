@@ -4,8 +4,6 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
-using NodaTime;
-using XarpTime.Api.Audit;
 using XarpTime.Api.Data;
 using XarpTime.Core.Users;
 
@@ -107,7 +105,7 @@ public static class MicrosoftSignIn
     /// company e-mail an admin entered. The first sign-in links the account, so a later e-mail change does not
     /// lock the person out, and another account with the same e-mail cannot take their place.
     /// </summary>
-    public static async Task<SignInMatch> MatchAsync(AppDbContext db, IClock clock, Guid objectId, string? email, CancellationToken cancel)
+    public static async Task<SignInMatch> MatchAsync(AppDbContext db, Guid objectId, string? email, CancellationToken cancel)
     {
         var user = await db.Users.SingleOrDefaultAsync(u => u.EntraObjectId == objectId, cancel);
         if (user is null && !string.IsNullOrWhiteSpace(email))
@@ -119,7 +117,6 @@ public static class MicrosoftSignIn
             if (!user.IsActive) return new SignInMatch(null, SignInProblem.Inactive);
 
             user.EntraObjectId = objectId;
-            db.Record(clock, user.Id, "person", user.Id, "linked", null, new { user.Email }, user.Id);
             await db.SaveChangesAsync(cancel);
         }
 
@@ -133,7 +130,7 @@ public static class MicrosoftSignIn
         var services = context.HttpContext.RequestServices;
         var claims = context.Principal!;
         var match = Guid.TryParse(claims.FindFirstValue("oid"), out var objectId)
-            ? await MatchAsync(services.GetRequiredService<AppDbContext>(), services.GetRequiredService<IClock>(), objectId,
+            ? await MatchAsync(services.GetRequiredService<AppDbContext>(), objectId,
                 claims.FindFirstValue("email") ?? claims.FindFirstValue("preferred_username"), context.HttpContext.RequestAborted)
             : new SignInMatch(null, SignInProblem.Failed);
 

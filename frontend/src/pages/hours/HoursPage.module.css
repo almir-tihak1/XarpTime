@@ -80,7 +80,6 @@
 .cup { width: 18px; height: 18px; color: var(--warn); display: grid; place-items: center; }
 .cup svg { width: 16px; height: 16px; }
 .gap { font-size: 11px; color: var(--faint); padding: 2px 4px 2px 126px; }
-.locked { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; padding: 8px 12px; border-radius: var(--r); background: var(--sunken); color: var(--muted); font-size: 13px; }
 
 .confirm { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px; margin: 4px 0; background: var(--danger-soft); border-radius: var(--r); }
 .confirm p { margin: 0; flex: 1; min-width: 200px; font-size: 13px; }
@@ -129,7 +128,6 @@
 .whose .input { height: 34px; min-width: 200px; }
 .other { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 18px; border-left: 4px solid var(--warn); }
 .otherIntro { margin: 0; flex: 1 1 260px; font-size: 14px; }
-.reason { flex: 2 1 320px; }
 .otherRunning { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; padding-top: 10px; border-top: 1px solid var(--line); }
 .otherRunning > span:nth-child(2) { flex: 1; min-width: 200px; }
 

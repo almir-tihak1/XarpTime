@@ -2,7 +2,10 @@ using NodaTime;
 
 namespace XarpTime.Core.Balances;
 
-/// <summary>Vacation days, and (from the monthly closing on) extra hours in minutes.</summary>
+/// <summary>
+/// Vacation days, and extra hours in minutes. The results of finished months and the vacation days their days without
+/// entries take are worked out from the time, not kept as lines.
+/// </summary>
 public enum BalanceAccount
 {
     Days,
@@ -20,9 +23,6 @@ public enum BalanceKind
     /// <summary>Days of an approved vacation taken off, or given back when it is cancelled.</summary>
     Vacation,
 
-    /// <summary>The result of a closed month.</summary>
-    Month,
-
     /// <summary>A change an admin makes by hand, with a reason.</summary>
     Correction,
 }
@@ -33,6 +33,8 @@ public enum BalanceKind
 /// </summary>
 public class BalanceEntry
 {
+    public const int NoteMax = 500;
+
     public long Id { get; init; }
 
     public Guid UserId { get; init; }
@@ -48,9 +50,6 @@ public class BalanceEntry
     public decimal Amount { get; init; }
 
     public Guid? AbsenceId { get; init; }
-
-    /// <summary>The closed month the line comes from, for month results and days without entries.</summary>
-    public Guid? MonthClosingId { get; init; }
 
     public string? Note { get; init; }
 

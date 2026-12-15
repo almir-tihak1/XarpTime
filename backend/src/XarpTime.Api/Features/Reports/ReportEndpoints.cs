@@ -24,7 +24,7 @@ public record ReportTask(TaskHit? Task, int Minutes, int Entries);
 /// <summary>
 /// Working time from <paramref name="From"/> to <paramref name="To"/>, both included. Breaks never count, and work over
 /// midnight or over the edge of the period counts only for its part inside. <paramref name="Days"/>: days with any work.
-/// For one person without filters, <paramref name="Target"/> is the norm up to today (a whole month as in month closing)
+/// For one person without filters, <paramref name="Target"/> is the norm up to today (a whole month as in the hours account)
 /// and <paramref name="Recognized"/> the sick and paid leave in it; otherwise both are null.
 /// </summary>
 public record ReportView(
@@ -183,7 +183,7 @@ public static class ReportEndpoints
 
     /// <summary>
     /// The norm of the person's counted days in the period up to today, and the sick and paid leave in them, which
-    /// count towards it. A whole month has the norm of month closing (150 hours, or its share by working days), so
+    /// count towards it. A whole month has the norm of the hours account (150 hours, or its share by working days), so
     /// for a month the difference is the month result; other days have 7.5 hours each, as on the hours page.
     /// </summary>
     private static async Task<(int Target, int Recognized)> TargetAsync(

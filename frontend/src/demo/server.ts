@@ -11,13 +11,12 @@ import {
 } from './calendar'
 import {
   type Absence, type Db, type Entry, type Figures, type Task, type User,
-  absenceDays, active, addLine, addYearlyDays, approve, approved, beginning, cancelApproved, closedThrough, closingOf,
+  absenceDays, active, addLine, addYearlyDays, approve, approved, beginning, cancelApproved,
   countedDays, countedFrom, dayTarget, daysLeft, entriesOf, entryMinutes, figuresOf,
   hitOf, inListOrder, isBookable, keyOf, minutesBalance, minutesByDay, minutesInYear, norm, normalize, openCheckCount, openDays,
-  openingMinutes, overlapping, recognized, record, resultOf, rulesFor, runChecks, runningOf, severityOf, stateOf, target, taskInfo,
-  toHit, workMinutes, yearsOf,
+  openingMinutes, overlapping, recognized, resultOf, rulesFor, runChecks, runningOf, severityOf, stateOf, target, taskInfo,
+  toHit, unrecordedDays, workMinutes, yearsOf,
 } from './model'
-import { snapshotOf } from './seed'
 
 export interface Reply { status: number; body?: unknown }
 // oxlint-disable-next-line typescript/no-explicit-any
@@ -55,10 +54,6 @@ function absenceView(db: Db, a: Absence): AbsenceView {
     decidedAt: a.decidedAt === null ? null : iso(a.decidedAt), decisionNote: a.decisionNote, version: a.version,
   }
 }
-
-const timeSnapshot = (e: Entry) => ({
-  kind: e.kind, taskId: e.taskId, note: e.note, start: toLocal(e.startedAt), end: e.endedAt === null ? null : toLocal(e.endedAt),
-})
 
 const me = (u: User) => ({ id: u.id, name: u.name, email: u.email, role: u.role, language: u.language })
 
@@ -102,27 +97,13 @@ function entriesView(db: Db, userId: string, from: string | null, to: string | n
   const days = [...minutesByDay(entries, from, to, now)].map(([date, worked]) => ({
     date, worked, target: dayTarget(db, date), recognized: recognized(db, absences, date),
   }))
-  return ok({ days, entries: entries.map((e) => entryView(db, e, now)), absences: absences.map((a) => absenceView(db, a)), closedThrough: closedThrough(db, userId) })
+  return ok({ days, entries: entries.map((e) => entryView(db, e, now)), absences: absences.map((a) => absenceView(db, a)) })
 }
 
-/**
- * Applies a change to a person's time the way the database does: nothing may overlap, and nothing in a closed
- * month may change. Null when the change was saved, else the problem.
- */
+/** Applies a change to a person's time the way the database does: nothing may overlap. Null when saved, else the problem. */
 function saveTime(db: Db, userId: string, change: (list: Entry[]) => void): Reply | null {
-  const before = entriesOf(db, userId)
-  const list = before.map((e) => ({ ...e }))
+  const list = entriesOf(db, userId).map((e) => ({ ...e }))
   change(list)
-  const closed = closedThrough(db, userId)
-  if (closed) {
-    const limit = boundsOf(closed)[1]
-    const same = (a: Entry, b: Entry) => a.startedAt === b.startedAt && a.endedAt === b.endedAt && a.taskId === b.taskId && a.note === b.note && a.kind === b.kind
-    const touched = [
-      ...before.filter((old) => !list.some((e) => e.id === old.id && same(e, old))),
-      ...list.filter((e) => !before.some((old) => old.id === e.id && same(e, old))),
-    ]
-    if (touched.some((e) => e.startedAt < limit)) return conflict('monthClosed')
-  }
   const sorted = [...list].sort((a, b) => a.startedAt - b.startedAt)
   for (let i = 0; i < sorted.length - 1; i++) {
     if (sorted[i].endedAt === null || sorted[i].endedAt! > sorted[i + 1].startedAt) return conflict('overlaps')
@@ -163,25 +144,18 @@ function undoBreak(list: Entry[], pause: Entry, userId: string) {
   else list.push(work(userId, pause.taskId, pause.note, pause.startedAt))
 }
 
-function stop(db: Db, userId: string, at: unknown, now: number, edit: Edit | null): Reply {
+/** Ends the running timer, or for an admin also a running break someone forgot. */
+function stop(db: Db, userId: string, at: unknown, now: number, byAdmin: boolean): Reply {
   const running = runningOf(db, userId)
-  if (!running || (running.kind !== 'work' && !edit)) return conflict('notRunning')
+  if (!running || (running.kind !== 'work' && !byAdmin)) return conflict('notRunning')
   if (running.kind === 'work' && running.taskId === null) return conflict('taskRequired')
   const end = endOf(running, at, now)
   if (isReply(end)) return end
-  const before = timeSnapshot(running)
   const problem = saveTime(db, userId, (list) => close(list, running.id, end))
-  if (problem) return problem
-  if (edit) {
-    const after = db.entries.find((e) => e.id === running.id)
-    record(db, now, edit.admin, 'time', running.id, 'stopped', before, after ? timeSnapshot(after) : null, userId, edit.reason)
-  }
-  return ok(timerState(db, userId, now))
+  return problem ?? ok(timerState(db, userId, now))
 }
 
-interface Edit { admin: string; reason: string }
-
-function addEntry(db: Db, userId: string, b: Body, now: number, edit: Edit | null): Reply {
+function addEntry(db: Db, userId: string, b: Body, now: number): Reply {
   const note = clean(b.note)
   if (note && note.length > 500) return invalid('note', 'tooLong')
   if (!isLocalDateTime(b.start)) return invalid('start', 'invalid')
@@ -192,12 +166,10 @@ function addEntry(db: Db, userId: string, b: Body, now: number, edit: Edit | nul
   if (!isBookable(db, b.taskId)) return bad('notBookable')
   const entry: Entry = { ...work(userId, b.taskId, note, start), endedAt: end }
   const problem = saveTime(db, userId, (list) => list.push(entry))
-  if (problem) return problem
-  if (edit) record(db, now, edit.admin, 'time', entry.id, 'added', null, timeSnapshot(entry), userId, edit.reason)
-  return ok(entryView(db, entry, now))
+  return problem ?? ok(entryView(db, entry, now))
 }
 
-function changeEntry(db: Db, userId: string, id: string, b: Body, now: number, edit: Edit | null): Reply {
+function changeEntry(db: Db, userId: string, id: string, b: Body, now: number): Reply {
   const entry = db.entries.find((e) => e.id === id && e.userId === userId)
   if (!entry) return notFound
   if (entry.version !== b.version) return conflict('changedMeanwhile')
@@ -221,30 +193,18 @@ function changeEntry(db: Db, userId: string, id: string, b: Body, now: number, e
       changed.taskId = b.taskId
     }
   }
-  const before = timeSnapshot(entry)
   const problem = saveTime(db, userId, (list) => { list[list.findIndex((e) => e.id === id)] = changed })
-  if (problem) return problem
-  if (edit) record(db, now, edit.admin, 'time', id, 'changed', before, timeSnapshot(changed), userId, edit.reason)
-  return ok(entryView(db, changed, now))
+  return problem ?? ok(entryView(db, changed, now))
 }
 
-function deleteEntry(db: Db, userId: string, id: string, now: number, edit: Edit | null): Reply {
+function deleteEntry(db: Db, userId: string, id: string): Reply {
   const entry = db.entries.find((e) => e.id === id && e.userId === userId)
   if (!entry) return notFound
   const problem = saveTime(db, userId, (list) => {
     if (entry.kind === 'break' && entry.endedAt === null) undoBreak(list, entry, userId)
     else list.splice(list.findIndex((e) => e.id === id), 1)
   })
-  if (problem) return problem
-  if (edit) record(db, now, edit.admin, 'time', id, 'deleted', timeSnapshot(entry), null, userId, edit.reason)
-  return noContent
-}
-
-function editOf(c: Ctx): Edit | Reply {
-  const reason = typeof c.body.reason === 'string' ? c.body.reason.trim() : ''
-  if (!reason) return invalid('reason', 'required')
-  if (reason.length > 500) return invalid('reason', 'tooLong')
-  return { admin: c.me.id, reason }
+  return problem ?? noContent
 }
 
 const time: Record<string, Handler> = {
@@ -270,7 +230,7 @@ const time: Record<string, Handler> = {
       list.push(work(c.me.id, taskId, note, start))
     }) ?? ok(timerState(c.db, c.me.id, c.now))
   },
-  stop: (c) => stop(c.db, c.me.id, c.body.at, c.now, null),
+  stop: (c) => stop(c.db, c.me.id, c.body.at, c.now, false),
   switch: (c) => {
     const running = runningOf(c.db, c.me.id)
     if (!running) return conflict('notRunning')
@@ -338,32 +298,18 @@ const time: Record<string, Handler> = {
     }
     return saveTime(c.db, c.me.id, (list) => { list[list.findIndex((e) => e.id === running.id)] = changed }) ?? ok(timerState(c.db, c.me.id, c.now))
   },
-  add: (c) => addEntry(c.db, c.me.id, c.body, c.now, null),
-  change: (c) => changeEntry(c.db, c.me.id, c.p[0], c.body, c.now, null),
-  delete: (c) => deleteEntry(c.db, c.me.id, c.p[0], c.now, null),
+  add: (c) => addEntry(c.db, c.me.id, c.body, c.now),
+  change: (c) => changeEntry(c.db, c.me.id, c.p[0], c.body, c.now),
+  delete: (c) => deleteEntry(c.db, c.me.id, c.p[0]),
 }
 
 const adminTime: Record<string, Handler> = {
   state: (c) => (userOf(c.db, c.p[0]) ? ok(timerState(c.db, c.p[0], c.now)) : notFound),
   entries: (c) => (userOf(c.db, c.p[0]) ? entriesView(c.db, c.p[0], c.q.get('from'), c.q.get('to'), c.now) : notFound),
-  add: (c) => {
-    if (!userOf(c.db, c.p[0])) return notFound
-    const edit = editOf(c)
-    return isReply(edit) ? edit : addEntry(c.db, c.p[0], c.body, c.now, edit)
-  },
-  change: (c) => {
-    const edit = editOf(c)
-    return isReply(edit) ? edit : changeEntry(c.db, c.p[0], c.p[1], c.body, c.now, edit)
-  },
-  delete: (c) => {
-    const edit = editOf(c)
-    return isReply(edit) ? edit : deleteEntry(c.db, c.p[0], c.p[1], c.now, edit)
-  },
-  stop: (c) => {
-    if (!userOf(c.db, c.p[0])) return notFound
-    const edit = editOf(c)
-    return isReply(edit) ? edit : stop(c.db, c.p[0], c.body.at, c.now, edit)
-  },
+  add: (c) => (userOf(c.db, c.p[0]) ? addEntry(c.db, c.p[0], c.body, c.now) : notFound),
+  change: (c) => changeEntry(c.db, c.p[0], c.p[1], c.body, c.now),
+  delete: (c) => deleteEntry(c.db, c.p[0], c.p[1]),
+  stop: (c) => (userOf(c.db, c.p[0]) ? stop(c.db, c.p[0], c.body.at, c.now, true) : notFound),
 }
 
 // ---- Tasks ----
@@ -448,7 +394,6 @@ const tasks: Record<string, Handler> = {
       needsReview: true, fromTimr: false, createdBy: c.me.id, createdAt: c.now, version: 1,
     }
     c.db.tasks.push(order)
-    record(c.db, c.now, c.me.id, 'task', order.id, 'create', null, taskSnapshot(order))
     return ok(toHit(c.db, order))
   },
 }
@@ -494,7 +439,6 @@ const adminTasks: Record<string, Handler> = {
       isOrderList: false, needsReview: false, fromTimr: false, createdBy: c.me.id, createdAt: c.now, version: 1,
     }
     c.db.tasks.push(task)
-    record(c.db, c.now, c.me.id, 'task', task.id, 'create', null, taskSnapshot(task))
     return ok(adminTask(c.db, task))
   },
   change: (c) => {
@@ -512,7 +456,6 @@ const adminTasks: Record<string, Handler> = {
     if (task.version !== c.body.version) return conflict('changedMeanwhile')
     if (number !== null && c.db.tasks.some((t) => t.id !== task.id && t.parentId === task.parentId && t.number === number)) return conflict('numberTaken')
     Object.assign(task, after, { version: task.version + 1 })
-    record(c.db, c.now, c.me.id, 'task', task.id, 'update', before, taskSnapshot(task))
     return ok(adminTask(c.db, task))
   },
   import: () => ok({ added: 0, updated: 0, switchedOff: 0 }),
@@ -532,14 +475,11 @@ function checkAbsence(b: Body, u: User): Reply | null {
   return null
 }
 
-/** What the database refuses for an absence: one in a closed month, or one that overlaps another that counts. */
-function absenceProblem(db: Db, a: Absence, adding: boolean): Reply | null {
-  const closed = closedThrough(db, a.userId)
-  if (closed && a.firstDay <= closed) return conflict('monthClosed')
-  if (adding && db.absences.some((x) => x.userId === a.userId && x.id !== a.id && active(x) && x.firstDay <= a.lastDay && x.lastDay >= a.firstDay)) {
-    return conflict('overlaps')
-  }
-  return null
+/** What the database refuses for a new absence: one that overlaps another that counts. */
+function overlapProblem(db: Db, a: Absence): Reply | null {
+  return db.absences.some((x) => x.userId === a.userId && x.id !== a.id && active(x) && x.firstDay <= a.lastDay && x.lastDay >= a.firstDay)
+    ? conflict('overlaps')
+    : null
 }
 
 function newAbsence(c: Ctx, u: User): Absence | Reply {
@@ -551,7 +491,7 @@ function newAbsence(c: Ctx, u: User): Absence | Reply {
     id: crypto.randomUUID(), userId: u.id, kind: c.body.kind as AbsenceKind, firstDay: c.body.firstDay, lastDay: c.body.lastDay,
     halfDay: !!c.body.halfDay, note, status: 'pending', requestedAt: c.now, decidedBy: null, decidedAt: null, decisionNote: null, version: 1,
   }
-  return absenceProblem(c.db, a, true) ?? a
+  return overlapProblem(c.db, a) ?? a
 }
 
 function vacationBalance(db: Db, u: User, today: string, now: number) {
@@ -561,31 +501,27 @@ function vacationBalance(db: Db, u: User, today: string, now: number) {
   const yearStart = `${yearOf(today)}-01-01`
   const taken = vacations.filter(approved)
   const sum = (values: number[]) => values.reduce((s, v) => s + v, 0)
+  const [unrecorded, unrecordedBefore] = [unrecordedDays(db, u, now), unrecordedDays(db, u, now, yearStart)]
   return {
     year: yearOf(today),
-    left: sum(lines.map((l) => l.amount)),
-    carriedOver: sum(lines.filter((l) => l.date < yearStart).map((l) => l.amount)),
+    left: sum(lines.map((l) => l.amount)) - unrecorded,
+    carriedOver: sum(lines.filter((l) => l.date < yearStart).map((l) => l.amount)) - unrecordedBefore,
     allowance: sum(lines.filter((l) => l.kind === 'yearly' && yearOf(l.date) === yearOf(today)).map((l) => l.amount)),
     taken: sum(taken.map((a) => absenceDays(a, yearStart, addDays(today, -1)))),
     planned: sum(taken.map((a) => absenceDays(a, today, a.lastDay))),
     requested: sum(vacations.filter((a) => a.status === 'pending').map((a) => absenceDays(a))),
-    unrecorded: -sum(lines.filter((l) => l.kind === 'month' && yearOf(l.date) === yearOf(today)).map((l) => l.amount)),
+    unrecorded: unrecorded - unrecordedBefore,
   }
 }
 
-function decide(c: Ctx, apply: (a: Absence, reason: string | null) => string | null): Reply {
+/** Applies an admin's decision. False from the decision: the absence is not in a state it applies to. */
+function decide(c: Ctx, apply: (a: Absence, reason: string | null) => boolean): Reply {
   const a = c.db.absences.find((x) => x.id === c.p[0])
   if (!a) return notFound
   if (a.version !== c.body.version) return conflict('changedMeanwhile')
   const reason = clean(c.body.reason)
   if (reason && reason.length > 500) return invalid('reason', 'tooLong')
-  const problem = absenceProblem(c.db, a, false)
-  if (problem) return problem
-  const before = snapshotOf(a)
-  const action = apply(a, reason)
-  if (!action) return conflict('alreadyDecided')
-  record(c.db, c.now, c.me.id, 'absence', a.id, action, before, snapshotOf(a), a.userId, reason)
-  return ok(absenceView(c.db, a))
+  return apply(a, reason) ? ok(absenceView(c.db, a)) : conflict('alreadyDecided')
 }
 
 const absences: Record<string, Handler> = {
@@ -593,7 +529,6 @@ const absences: Record<string, Handler> = {
     balance: vacationBalance(c.db, c.me, c.today, c.now),
     absences: c.db.absences.filter((a) => a.userId === c.me.id)
       .sort((a, b) => b.firstDay.localeCompare(a.firstDay) || b.requestedAt - a.requestedAt).map((a) => absenceView(c.db, a)),
-    closedThrough: closedThrough(c.db, c.me.id),
   }),
   team: (c) => {
     const [from, to] = [c.q.get('from'), c.q.get('to')]
@@ -617,12 +552,7 @@ const absences: Record<string, Handler> = {
     const a = newAbsence(c, c.me)
     if (isReply(a)) return a
     c.db.absences.push(a)
-    if (c.me.role === 'admin') {
-      approve(c.db, a, c.me.id, c.now)
-      record(c.db, c.now, c.me.id, 'absence', a.id, 'approvedOwn', null, snapshotOf(a), c.me.id)
-    } else {
-      record(c.db, c.now, c.me.id, 'absence', a.id, 'requested', null, snapshotOf(a), c.me.id)
-    }
+    if (c.me.role === 'admin') approve(c.db, a, c.me.id, c.now)
     return ok(absenceView(c.db, a))
   },
   cancel: (c) => {
@@ -630,15 +560,10 @@ const absences: Record<string, Handler> = {
     if (!a) return notFound
     if (a.version !== c.body.version) return conflict('changedMeanwhile')
     const reason = clean(c.body.reason)
-    const problem = absenceProblem(c.db, a, false)
-    if (problem) return problem
-    const before = snapshotOf(a)
-    let action: string
-    if (a.status === 'pending') { a.status = 'withdrawn'; a.version++; action = 'withdrawn' }
-    else if (a.status === 'approved' && c.me.role === 'admin') { cancelApproved(c.db, a, c.me.id, c.now, reason); action = 'cancelledOwn' }
-    else if (a.status === 'approved') { a.status = 'cancelRequested'; a.version++; action = 'cancelRequested' }
+    if (a.status === 'pending') { a.status = 'withdrawn'; a.version++ }
+    else if (a.status === 'approved' && c.me.role === 'admin') cancelApproved(c.db, a, c.me.id, c.now, reason)
+    else if (a.status === 'approved') { a.status = 'cancelRequested'; a.version++ }
     else return conflict('alreadyDecided')
-    record(c.db, c.now, c.me.id, 'absence', a.id, action, before, snapshotOf(a), c.me.id, reason)
     return ok(absenceView(c.db, a))
   },
 }
@@ -647,8 +572,7 @@ const adminAbsences: Record<string, Handler> = {
   list: (c) => {
     const row = (a: Absence) => {
       const u = userOf(c.db, a.userId)!
-      const closed = closedThrough(c.db, u.id)
-      return { personId: u.id, personName: u.name, daysLeft: daysLeft(c.db, u, yearOf(c.today), c.now), locked: !!closed && a.firstDay <= closed, absence: absenceView(c.db, a) }
+      return { personId: u.id, personName: u.name, daysLeft: daysLeft(c.db, u, yearOf(c.today), c.now), absence: absenceView(c.db, a) }
     }
     const open = c.db.absences.filter((a) => a.status === 'pending' || a.status === 'cancelRequested').sort((a, b) => a.requestedAt - b.requestedAt)
     const decided = c.db.absences.filter((a) => a.status !== 'pending' && a.status !== 'cancelRequested')
@@ -662,28 +586,27 @@ const adminAbsences: Record<string, Handler> = {
     if (isReply(a)) return a
     c.db.absences.push(a)
     approve(c.db, a, c.me.id, c.now)
-    record(c.db, c.now, c.me.id, 'absence', a.id, 'entered', null, snapshotOf(a), u.id)
     return ok(absenceView(c.db, a))
   },
   approve: (c) => decide(c, (a) => {
-    if (a.status !== 'pending') return null
+    if (a.status !== 'pending') return false
     approve(c.db, a, c.me.id, c.now)
-    return 'approved'
+    return true
   }),
   reject: (c) => decide(c, (a, reason) => {
-    if (a.status !== 'pending') return null
+    if (a.status !== 'pending') return false
     Object.assign(a, { status: 'rejected', decidedBy: c.me.id, decidedAt: c.now, decisionNote: reason, version: a.version + 1 })
-    return 'rejected'
+    return true
   }),
   cancel: (c) => decide(c, (a, reason) => {
-    if (!approved(a)) return null
+    if (!approved(a)) return false
     cancelApproved(c.db, a, c.me.id, c.now, reason)
-    return 'cancelled'
+    return true
   }),
   keep: (c) => decide(c, (a, reason) => {
-    if (a.status !== 'cancelRequested') return null
+    if (a.status !== 'cancelRequested') return false
     Object.assign(a, { status: 'approved', decidedBy: c.me.id, decidedAt: c.now, decisionNote: reason, version: a.version + 1 })
-    return 'kept'
+    return true
   }),
 }
 
@@ -695,14 +618,13 @@ function monthsOf(year: number, today: string): string[] {
   return months
 }
 
-function monthView(db: Db, u: User, month: string, f: Figures, today: string): MonthView {
-  const closing = closingOf(db, u.id, month)
+function monthView(db: Db, u: User, month: string, f: Figures, today: string, now: number): MonthView {
+  const state = stateOf(month, today)
   return {
-    month: f.month, state: stateOf(db, u.id, month, today), from: f.from, to: f.to, workdays: f.workdays, norm: f.norm, worked: f.worked,
+    month: f.month, state, from: f.from, to: f.to, workdays: f.workdays, norm: f.norm, worked: f.worked,
     recognized: f.recognized, result: resultOf(f), vacation: f.vacation, sick: f.sick, paidLeave: f.paidLeave, unpaid: f.unpaid,
     unrecorded: f.unrecorded, unrecordedDates: [...f.unrecordedDates],
-    balanceAfter: closing ? minutesBalance(db, u.id, addMonths(month, 1)) : null,
-    closedBy: closing ? nameOf(db, closing.closedBy) : null, closedAt: closing ? iso(closing.closedAt) : null,
+    balanceAfter: state === 'finished' ? minutesBalance(db, u, now, addMonths(month, 1)) : null,
   }
 }
 
@@ -719,11 +641,11 @@ const settlement: Record<string, Handler> = {
     const u = c.me
     const months = monthsOf(year, c.today).flatMap((m) => {
       const f = figuresOf(c.db, u, m, c.today, c.now)
-      return f ? [monthView(c.db, u, m, f, c.today)] : []
+      return f ? [monthView(c.db, u, m, f, c.today, c.now)] : []
     })
     return ok({
-      year, firstYear: yearOf(countedFrom(u)), countedFrom: countedFrom(u), balance: minutesBalance(c.db, u.id), opening: openingMinutes(c.db, u.id),
-      yearResult: minutesInYear(c.db, u.id, year), closedThrough: closedThrough(c.db, u.id), months,
+      year, firstYear: yearOf(countedFrom(u)), countedFrom: countedFrom(u), balance: minutesBalance(c.db, u, c.now), opening: openingMinutes(c.db, u.id),
+      yearResult: minutesInYear(c.db, u, year, c.now), months,
     })
   },
   team: (c) => {
@@ -732,10 +654,10 @@ const settlement: Record<string, Handler> = {
     const months = monthsOf(year, c.today)
     const people = c.db.users.filter((u) => u.employedFrom <= `${year}-12-31` && (!u.employedTo || u.employedTo >= `${year}-01-01`))
     const rows = people.map((u) => ({
-      id: u.id, name: u.name, isMe: u.id === c.me.id, isActive: u.isActive, balance: minutesBalance(c.db, u.id), yearResult: minutesInYear(c.db, u.id, year),
+      id: u.id, name: u.name, isMe: u.id === c.me.id, isActive: u.isActive, balance: minutesBalance(c.db, u, c.now), yearResult: minutesInYear(c.db, u, year, c.now),
       months: months.flatMap((m) => {
         const f = figuresOf(c.db, u, m, c.today, c.now)
-        return f ? [{ month: m, state: stateOf(c.db, u.id, m, c.today), result: resultOf(f) }] : []
+        return f ? [{ month: m, state: stateOf(m, c.today), result: resultOf(f) }] : []
       }),
     })).sort((a, b) => Number(b.isMe) - Number(a.isMe) || Number(b.isActive) - Number(a.isActive) || a.name.localeCompare(b.name))
     return ok({ year, months, people: rows })
@@ -759,7 +681,7 @@ function checkList(db: Db, users: User[], meId: string, now: number) {
     }
   })).sort((a, b) => b.day.localeCompare(a.day) || a.severity.localeCompare(b.severity) || a.personName.localeCompare(b.personName)
     || kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind))
-  const people = users.map((u) => ({ id: u.id, name: u.name, isMe: u.id === meId, from: openDays(db, u, today)[0] }))
+  const people = users.map((u) => ({ id: u.id, name: u.name, isMe: u.id === meId, from: openDays(u, today)[0] }))
     .sort((a, b) => Number(b.isMe) - Number(a.isMe) || a.name.localeCompare(b.name))
   return { people, checks }
 }
@@ -774,10 +696,8 @@ function ignore(c: Ctx, personId: string): Reply {
     const u = userOf(c.db, personId)
     if (!u || !runChecks(c.db, u, c.now).some((f) => keyOf(f) === key)) return notFound
     c.db.ignored.push({ userId: personId, key, by: c.me.id, at: c.now })
-    record(c.db, c.now, c.me.id, 'check', key, 'ignored', null, null, personId)
   } else if (existing) {
     c.db.ignored = c.db.ignored.filter((i) => i !== existing)
-    record(c.db, c.now, c.me.id, 'check', key, 'restored', { ignoredBy: existing.by, ignoredAt: iso(existing.at) }, null, personId)
   }
   return noContent
 }
@@ -945,11 +865,6 @@ function openingLines(db: Db, userId: string, day: string, minutes: number, days
   if (days !== 0) addLine(db, { userId, account: 'days', kind: 'opening', date: day, amount: days, note, createdAt: at, createdBy: admin })
 }
 
-const personSnapshot = (u: User, openingMinutes: number | null = null, openingDays: number | null = null) => ({
-  email: u.email, name: u.name, role: u.role, isActive: u.isActive, employedFrom: u.employedFrom, employedTo: u.employedTo,
-  vacationDaysPerYear: u.vacationDaysPerYear, language: u.language, openingDate: u.openingDate, openingMinutes, openingDays,
-})
-
 /** Yearly days already given for a year that no longer gets them are taken back, and given again when it does. */
 function alignYearlyDays(db: Db, u: User, actor: string, at: number) {
   const [first, last] = yearsOf(u)
@@ -971,7 +886,7 @@ function personView(c: Ctx, u: User) {
     id: u.id, name: u.name, email: u.email, role: u.role, isActive: u.isActive, language: u.language, employedFrom: u.employedFrom,
     employedTo: u.employedTo, vacationDaysPerYear: u.vacationDaysPerYear, openingDate: u.openingDate,
     openingMinutes: sum('minutes', 'opening'), openingDays: sum('days', 'opening'), countedFrom: countedFrom(u),
-    hours: sum('minutes'), daysLeft: left, closedThrough: closedThrough(c.db, u.id), hasSignedIn: u.hasSignedIn, isMe: u.id === c.me.id,
+    hours: minutesBalance(c.db, u, c.now), daysLeft: left, hasSignedIn: u.hasSignedIn, isMe: u.id === c.me.id,
     version: u.version,
     lines: lines.map((l) => ({
       id: l.id, account: l.account, kind: l.kind, date: l.date, amount: l.amount, note: l.note, createdAt: iso(l.createdAt), createdBy: nameOf(c.db, l.createdBy),
@@ -990,12 +905,6 @@ function employmentProblem(c: Ctx, u: User, from: string, to: string | null): Re
       return invalid('employedTo', 'hasTimeAfter')
     }
   }
-  const closed = closedThrough(c.db, u.id)
-  if (closed) {
-    const counted = u.openingDate && u.openingDate > from ? u.openingDate : from
-    if (counted !== countedFrom(u)) return invalid('employedFrom', 'monthClosed')
-    if (to && to < closed) return invalid('employedTo', 'monthClosed')
-  }
   return null
 }
 
@@ -1005,7 +914,7 @@ const people: Record<string, Handler> = {
   }))),
   list: (c) => ok(c.db.users.map((u) => ({
     id: u.id, name: u.name, email: u.email, role: u.role, isActive: u.isActive, employedFrom: u.employedFrom, employedTo: u.employedTo,
-    hours: minutesBalance(c.db, u.id), daysLeft: daysLeft(c.db, u, yearOf(c.today), c.now), isMe: u.id === c.me.id,
+    hours: minutesBalance(c.db, u, c.now), daysLeft: daysLeft(c.db, u, yearOf(c.today), c.now), isMe: u.id === c.me.id,
   })).sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.name.localeCompare(b.name))),
   get: (c) => {
     const u = userOf(c.db, c.p[0])
@@ -1028,7 +937,6 @@ const people: Record<string, Handler> = {
     }
     c.db.users.push(u)
     if (opening) openingLines(c.db, u.id, opening, minutes, days, c.me.id, c.now, null)
-    record(c.db, c.now, c.me.id, 'person', u.id, 'added', null, personSnapshot(u, minutes, days), u.id)
     return ok(personView(c, u))
   },
   change: (c) => {
@@ -1044,13 +952,11 @@ const people: Record<string, Handler> = {
     const outside = employmentProblem(c, u, c.body.employedFrom, to)
     if (outside) return outside
     if (c.db.users.some((x) => x.id !== u.id && x.email === d.email)) return invalid('email', 'taken')
-    const before = personSnapshot(u)
     Object.assign(u, {
       email: d.email, name: d.name, role: c.body.role, isActive: !!c.body.isActive, employedFrom: c.body.employedFrom, employedTo: to,
       vacationDaysPerYear: Number(c.body.vacationDaysPerYear), language: c.body.language ?? u.language, version: u.version + 1,
     })
     alignYearlyDays(c.db, u, c.me.id, c.now)
-    record(c.db, c.now, c.me.id, 'person', u.id, 'changed', before, personSnapshot(u), u.id)
     return ok(personView(c, u))
   },
   opening: (c) => {
@@ -1068,9 +974,7 @@ const people: Record<string, Handler> = {
     const lines = c.db.lines.filter((l) => l.userId === u.id && l.kind === 'opening')
     const oldMinutes = lines.filter((l) => l.account === 'minutes').reduce((s, l) => s + l.amount, 0)
     const oldDays = lines.filter((l) => l.account === 'days').reduce((s, l) => s + l.amount, 0)
-    const before = { date: u.openingDate, minutes: oldMinutes, days: oldDays }
     if (date !== u.openingDate) {
-      if (closedThrough(c.db, u.id)) return invalid('date', 'monthClosed')
       const start = date && date > u.employedFrom ? date : u.employedFrom
       if (c.db.absences.some((a) => a.userId === u.id && a.kind === 'vacation' && a.firstDay < start && approved(a))) return invalid('date', 'vacationBefore')
       if (u.openingDate) openingLines(c.db, u.id, u.openingDate, -oldMinutes, -oldDays, c.me.id, c.now, reason)
@@ -1081,7 +985,6 @@ const people: Record<string, Handler> = {
     }
     u.version++
     alignYearlyDays(c.db, u, c.me.id, c.now)
-    record(c.db, c.now, c.me.id, 'person', u.id, 'opening', before, { date, minutes, days }, u.id, reason)
     return ok(personView(c, u))
   },
   correct: (c) => {
@@ -1097,11 +1000,8 @@ const people: Record<string, Handler> = {
     if (!isDate(c.body.date)) return invalid('date', 'invalid')
     if (c.body.date > c.today) return invalid('date', 'future')
     if (c.body.date < countedFrom(u)) return invalid('date', 'beforeStart')
-    const closed = closedThrough(c.db, u.id)
-    if (closed && c.body.date <= closed) return invalid('date', 'inClosedMonth')
     const account = c.body.account === 'minutes' ? 'minutes' : 'days'
     addLine(c.db, { userId: u.id, account, kind: 'correction', date: c.body.date, amount, note: reason, createdAt: c.now, createdBy: c.me.id })
-    record(c.db, c.now, c.me.id, 'person', u.id, 'correction', null, { account, date: c.body.date, amount }, u.id, reason)
     return ok(personView(c, u))
   },
 }
@@ -1113,16 +1013,9 @@ const rulesView = (db: Db, r: Db['rules'][number]): RulesView => ({
   setBy: nameOf(db, r.createdBy), createdAt: iso(r.createdAt),
 })
 
-function firstOpen(db: Db): string {
-  const months = db.closings.filter((c) => c.reopenedAt === null).map((c) => c.month).sort()
-  return months.length ? addMonths(months[months.length - 1], 1) : beginning
-}
-
 const settingsView = (c: Ctx) => ({
-  versions: [...c.db.rules].sort((a, b) => b.validFrom.localeCompare(a.validFrom)).map((r) => rulesView(c.db, r)), today: c.today, firstOpen: firstOpen(c.db),
+  versions: [...c.db.rules].sort((a, b) => b.validFrom.localeCompare(a.validFrom)).map((r) => rulesView(c.db, r)), today: c.today,
 })
-
-const ruleSnapshot = (r: Db['rules'][number]) => ({ validFrom: r.validFrom, dailyMinutes: r.dailyMinutes, monthlyMinutes: r.monthlyMinutes, vacationDays: r.vacationDays })
 
 const settings: Record<string, Handler> = {
   current: (c) => {
@@ -1133,25 +1026,21 @@ const settings: Record<string, Handler> = {
   set: (c) => {
     const b = c.body
     if (!isDate(b.validFrom) || b.validFrom.slice(8) !== '01') return invalid('validFrom', 'firstOfMonth')
-    if (b.validFrom < firstOpen(c.db)) return invalid('validFrom', 'monthClosed')
+    if (b.validFrom < beginning) return invalid('validFrom', 'invalid')
     if (!(Number.isInteger(b.dailyMinutes) && b.dailyMinutes >= 1 && b.dailyMinutes <= 1440)) return invalid('dailyMinutes', 'invalid')
     if (!(Number.isInteger(b.monthlyMinutes) && b.monthlyMinutes >= 1 && b.monthlyMinutes <= 31 * 1440)) return invalid('monthlyMinutes', 'invalid')
     if (!(b.vacationDays >= 0 && b.vacationDays <= 60) || (b.vacationDays * 2) % 1 !== 0) return invalid('vacationDays', 'invalid')
     const existing = c.db.rules.find((r) => r.validFrom === b.validFrom)
-    const before = existing ? ruleSnapshot(existing) : null
     const rules = existing ?? { validFrom: b.validFrom, dailyMinutes: 0, monthlyMinutes: 0, vacationDays: 0, createdAt: c.now, createdBy: c.me.id }
     Object.assign(rules, { dailyMinutes: b.dailyMinutes, monthlyMinutes: b.monthlyMinutes, vacationDays: b.vacationDays, createdAt: c.now, createdBy: c.me.id })
     if (!existing) c.db.rules.push(rules)
-    record(c.db, c.now, c.me.id, 'settings', b.validFrom, existing ? 'changed' : 'added', before, ruleSnapshot(rules))
     return ok(settingsView(c))
   },
   remove: (c) => {
     const rules = c.db.rules.find((r) => r.validFrom === c.p[0])
     if (!rules) return notFound
     if (!c.db.rules.some((r) => r.validFrom < rules.validFrom)) return invalid('validFrom', 'first')
-    if (rules.validFrom < firstOpen(c.db)) return invalid('validFrom', 'monthClosed')
     c.db.rules = c.db.rules.filter((r) => r !== rules)
-    record(c.db, c.now, c.me.id, 'settings', rules.validFrom, 'removed', ruleSnapshot(rules), null)
     return ok(settingsView(c))
   },
 }

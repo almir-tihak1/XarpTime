@@ -9,7 +9,7 @@ import { handle, type Session } from './server'
 
 const storageKey = 'xarp-time-demo'
 // Raised when the sample changes, so browsers that already have the old one get the new one at once.
-const version = 2
+const version = 3
 
 interface Stored { version: number; db: Db; userId: string | null }
 

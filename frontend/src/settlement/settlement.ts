@@ -20,13 +20,7 @@ export const tone = (minutes: number | null | undefined) =>
   minutes == null || Math.round(minutes) === 0 ? undefined : minutes > 0 ? 'var(--brand)' : 'var(--danger)'
 
 /** The pill style for a month's state, from base.css. */
-export function monthPill(state: MonthState): string {
-  switch (state) {
-    case 'closed': return 'ok'
-    case 'waiting': return 'req'
-    default: return 'ex'
-  }
-}
+export const monthPill = (state: MonthState) => (state === 'finished' ? 'ok' : 'ex')
 
 /** Sick leave, paid leave, unpaid leave and vacation days of a month, as short text: "2 vacation · 1 sick leave". */
 export function useAbsenceSummary() {

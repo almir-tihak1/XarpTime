@@ -198,26 +198,6 @@ public class TaskTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task Every_change_is_in_the_history_and_the_history_cannot_be_changed()
-    {
-        var admin = await api.SignedInAs(DevSeed.AdminEmail);
-        var company = await Add(admin, null, $"Firma {Word()}");
-        await Change(admin, company, body => body["name"] = "Novo ime");
-
-        await api.InDatabase(async db =>
-        {
-            var rows = await db.AuditLog.Where(e => e.Entity == "task" && e.EntityId == company.Id.ToString()).OrderBy(e => e.Id).ToListAsync();
-            Assert.Equal(["create", "update"], rows.Select(r => r.Action));
-            Assert.Equal(company.Name, rows[1].Old!.RootElement.GetProperty("name").GetString());
-            Assert.Equal("Novo ime", rows[1].New!.RootElement.GetProperty("name").GetString());
-
-            var id = rows[0].Id;
-            await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlAsync($"update audit_log set action = 'x' where id = {id}"));
-            await Assert.ThrowsAnyAsync<Exception>(() => db.Database.ExecuteSqlAsync($"delete from audit_log where id = {id}"));
-        });
-    }
-
-    [Fact]
     public async Task An_order_number_that_is_not_in_the_list_can_be_typed_and_waits_for_review()
     {
         var admin = await api.SignedInAs(DevSeed.AdminEmail);

@@ -75,11 +75,7 @@ public class MicrosoftSignInTests(ApiFixture api)
         var match = await Match(account, user.Email.ToUpperInvariant());
 
         Assert.Equal(user.Id, match.User?.Id);
-        await api.InDatabase(async db =>
-        {
-            Assert.Equal(account, (await db.Users.SingleAsync(u => u.Id == user.Id)).EntraObjectId);
-            Assert.True(await db.AuditLog.AnyAsync(a => a.Entity == "person" && a.EntityId == user.Id.ToString() && a.Action == "linked"));
-        });
+        await api.InDatabase(async db => Assert.Equal(account, (await db.Users.SingleAsync(u => u.Id == user.Id)).EntraObjectId));
     }
 
     [Fact]
@@ -155,7 +151,7 @@ public class MicrosoftSignInTests(ApiFixture api)
     private async Task<SignInMatch> Match(Guid account, string email)
     {
         SignInMatch? match = null;
-        await api.InDatabase(async db => match = await MicrosoftSignIn.MatchAsync(db, SystemClock.Instance, account, email, CancellationToken.None));
+        await api.InDatabase(async db => match = await MicrosoftSignIn.MatchAsync(db, account, email, CancellationToken.None));
         return match!;
     }
 }

@@ -1,13 +1,10 @@
 /**
  * Invented sample data for the demo: an admin, one test employee, test clients and orders, and about three months of time
- * and absences up to today. The month before last is closed, last month waits to be closed, this month runs.
+ * and absences up to today. The month before last and last month are finished, this month runs.
  * No person, client or order here is real: they are named as tests on purpose.
  */
 import { addDays, addMonths, dayOf, firstOf, isWorkday, lastOf, toInstant, toMinute } from './calendar'
-import {
-  type Absence, type Closing, type Db, type Task, type User,
-  absenceDays, addLine, approve, calculate, closingLines, countedDays, record, resultOf,
-} from './model'
+import { type Absence, type Db, type Task, type User, addLine, approve } from './model'
 
 /** The same "random" numbers every time, so the sample looks the same for everyone on the same day. */
 function random(seed: number) {
@@ -28,29 +25,28 @@ export function seed(now: number): Db {
   const today = dayOf(now)
   const thisMonth = firstOf(today)
   const lastMonth = addMonths(thisMonth, -1)
-  const closedMonth = addMonths(thisMonth, -2)
+  const firstMonth = addMonths(thisMonth, -2)
   const longAgo = toInstant('2025-01-01T09:00:00')
 
   const db: Db = {
-    seededOn: today, users: [], tasks: [], entries: [], absences: [], lines: [], closings: [], ignored: [], audit: [],
+    seededOn: today, users: [], tasks: [], entries: [], absences: [], lines: [], ignored: [],
     rules: [{ validFrom: '2000-01-01', dailyMinutes: 450, monthlyMinutes: 9000, vacationDays: 25, createdAt: longAgo, createdBy: null }],
-    nextLine: 1, nextTask: 1000, nextAudit: 1,
+    nextLine: 1, nextTask: 1000,
   }
 
   // ---- People. Everyone starts using the app on the first day of the month before last. ----
   const person = (name: string, email: string, role: User['role'], employedFrom: string, minutes: number, days: number): User => {
     const user: User = {
       id: id(), email, name, role, isActive: true, employedFrom, employedTo: null, language: 'bs', vacationDaysPerYear: 25,
-      openingDate: closedMonth, hasSignedIn: true, version: 1,
+      openingDate: firstMonth, hasSignedIn: true, version: 1,
     }
     db.users.push(user)
-    if (minutes) addLine(db, { userId: user.id, account: 'minutes', kind: 'opening', date: closedMonth, amount: minutes, note: null, createdAt: longAgo, createdBy: null })
-    if (days) addLine(db, { userId: user.id, account: 'days', kind: 'opening', date: closedMonth, amount: days, note: null, createdAt: longAgo, createdBy: null })
+    if (minutes) addLine(db, { userId: user.id, account: 'minutes', kind: 'opening', date: firstMonth, amount: minutes, note: null, createdAt: longAgo, createdBy: null })
+    if (days) addLine(db, { userId: user.id, account: 'days', kind: 'opening', date: firstMonth, amount: days, note: null, createdAt: longAgo, createdBy: null })
     return user
   }
   const admin = person('Demo Admin', adminEmail, 'admin', '2019-04-01', 600, 8)
   const employee = person('Test employee', 'test.employee@example.com', 'employee', '2022-09-01', 135, 18)
-  for (const u of db.users) record(db, longAgo, admin.id, 'person', u.id, 'added', null, { email: u.email, name: u.name, role: u.role }, u.id)
 
   // ---- Tasks: client › order › activity. ----
   const task = (taskId: number, parentId: number | null, number: string | null, name: string, extra: Partial<Task> = {}): Task => {
@@ -92,7 +88,7 @@ export function seed(now: number): Db {
     return days
   }
   const inLast = workdaysOf(lastMonth)
-  const inClosed = workdaysOf(closedMonth)
+  const inFirst = workdaysOf(firstMonth)
   const nextMonday = (() => {
     let d = addDays(today, 7)
     while (new Date(`${d}T00:00:00Z`).getUTCDay() !== 1) d = addDays(d, 1)
@@ -104,28 +100,21 @@ export function seed(now: number): Db {
       decidedBy: null, decidedAt: null, decisionNote: null, version: 1,
     }
     db.absences.push(a)
-    record(db, requestedAt, u.id, 'absence', a.id, 'requested', null, snapshotOf(a), u.id)
     return a
   }
-  const decide = (a: Absence, at: number) => {
-    approve(db, a, admin.id, at)
-    record(db, at, admin.id, 'absence', a.id, 'approved', null, snapshotOf(a), a.userId)
-  }
+  const decide = (a: Absence, at: number) => approve(db, a, admin.id, at)
   const before = (day: string, days: number) => toInstant(`${addDays(day, -days)}T10:15:00`)
 
-  decide(absence(employee, 'vacation', inClosed[8], inClosed[10], 'Porodično putovanje', before(inClosed[8], 20)), before(inClosed[8], 19))
-  const rejected = absence(employee, 'vacation', inClosed[14], inClosed[15], null, before(inClosed[14], 10))
+  decide(absence(employee, 'vacation', inFirst[8], inFirst[10], 'Porodično putovanje', before(inFirst[8], 20)), before(inFirst[8], 19))
+  const rejected = absence(employee, 'vacation', inFirst[14], inFirst[15], null, before(inFirst[14], 10))
   rejected.status = 'rejected'
   rejected.decidedBy = admin.id
-  rejected.decidedAt = before(inClosed[14], 9)
+  rejected.decidedAt = before(inFirst[14], 9)
   rejected.decisionNote = 'Preklapa se s rokom projekta'
-  record(db, rejected.decidedAt, admin.id, 'absence', rejected.id, 'rejected', null, snapshotOf(rejected), employee.id, rejected.decisionNote)
   decide(absence(employee, 'vacation', inLast[6], inLast[7], null, before(inLast[6], 14)), before(inLast[6], 13))
   decide(absence(employee, 'sick', inLast[11], inLast[11], 'Prehlada', toInstant(`${inLast[11]}T07:40:00`)), toInstant(`${inLast[11]}T08:30:00`))
   const own = absence(admin, 'vacation', inLast[15], inLast[15], null, before(inLast[15], 7))
   approve(db, own, admin.id, own.requestedAt)
-  db.audit[db.audit.length - 1].action = 'approvedOwn'
-  db.audit[db.audit.length - 1].new = snapshotOf(own)
   absence(employee, 'paidLeave', inLast[17], inLast[17], 'Selidba', before(inLast[17], 3))
   absence(employee, 'vacation', nextMonday, addDays(nextMonday, 4), 'Porodično putovanje', now - 86_400_000)
   absence(employee, 'vacation', addDays(nextMonday, 9), addDays(nextMonday, 9), 'Pola dana, prijepodne', now - 5 * 3_600_000, true)
@@ -149,7 +138,7 @@ export function seed(now: number): Db {
   while (!isWorkday(lastWorkday)) lastWorkday = addDays(lastWorkday, -1)
   const skip = new Set([`${employee.id}:${inLast[3]}`, `${employee.id}:${lastWorkday}`])
   for (const u of db.users) {
-    for (let day = closedMonth; day < today; day = addDays(day, 1)) {
+    for (let day = firstMonth; day < today; day = addDays(day, 1)) {
       if (!isWorkday(day) || skip.has(`${u.id}:${day}`)) continue
       const away = db.absences.find((a) => a.userId === u.id && (a.status === 'approved' || a.status === 'pending')
         && a.firstDay <= day && a.lastDay >= day && !a.halfDay)
@@ -182,37 +171,5 @@ export function seed(now: number): Db {
     add(admin, 'work', office.id, 'Planiranje sedmice', at(today, 8 * 60), at(today, Math.max(8 * 60, Math.min(nowMinutes - 20, 9 * 60 + 30))))
   }
 
-  // ---- The month before last is closed for everyone. ----
-  const closedAt = toInstant(`${addDays(lastMonth, 2)}T09:40:00`)
-  for (const u of db.users) {
-    const days = countedDays(closedMonth, u)!
-    const f = calculate(db, u, closedMonth, days[0], days[1], lastOf(closedMonth), now)
-    const closing: Closing = {
-      ...f, id: id(), userId: u.id, result: resultOf(f), closedAt, closedBy: admin.id,
-      reopenedAt: null, reopenedBy: null, reopenReason: null, version: 1,
-    }
-    db.closings.push(closing)
-    closingLines(db, closing, +1, admin.id, closedAt)
-    record(db, closedAt, admin.id, 'month', closing.id, 'closed', null, closingSnapshot(closing), u.id)
-  }
-
-  db.audit.sort((a, b) => a.at - b.at)
-  db.audit.forEach((row, index) => { row.id = index + 1 })
-  db.nextAudit = db.audit.length + 1
   return db
-}
-
-export function snapshotOf(a: Absence) {
-  return {
-    kind: a.kind, firstDay: a.firstDay, lastDay: a.lastDay, halfDay: a.halfDay, days: absenceDays(a),
-    note: a.note, status: a.status, decisionNote: a.decisionNote,
-  }
-}
-
-export function closingSnapshot(c: Closing) {
-  return {
-    month: c.month, countedFrom: c.from, countedTo: c.to, workdays: c.workdays, normMinutes: c.norm, workedMinutes: c.worked,
-    recognizedMinutes: c.recognized, resultMinutes: c.result, vacationDays: c.vacation, sickDays: c.sick, paidLeaveDays: c.paidLeave,
-    unpaidDays: c.unpaid, unrecordedDays: c.unrecorded, unrecordedDates: c.unrecordedDates,
-  }
 }

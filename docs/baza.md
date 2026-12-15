@@ -1,13 +1,14 @@
 # Baza: tabele do kolone
 
 Dopuna tačke 4 iz [plan.md](plan.md). Napisano 3.12.2026, nakon pregleda podataka koje prototip čuva.
+Izmijenjeno 15.12.2026: nema više zaključavanja mjeseca ni historije izmjena, pa ni tabela `month_closings` i `audit_log`.
 
 ## Osnovna pravila
 
 - **Vrijeme:** sva vremena su u UTC (`timestamptz`). Dan, sedmica i mjesec se računaju u zoni `Europe/Sarajevo`.
 - **Sati se čuvaju u minutama**, kao cijeli brojevi: 150 h = 9000 min, 7,5 h = 450 min. Tako nema grešaka zaokruživanja.
 - **Dani odmora** se čuvaju s jednom decimalom, zbog pola dana.
-- **Ništa se ne briše** osim vlastitih unosa vremena, a i to ostaje zapisano u historiji.
+- **Ništa se ne briše** osim unosa vremena.
 - **Gdje baza može sama čuvati pravilo, čuva ga:** ograničenja (constraints) i indeksi, ne samo kod.
 - **Dodaci za PostgreSQL:** `pg_trgm` za pretragu i `btree_gist` za zabranu preklapanja. Oba postoje na Azureu.
 
@@ -89,8 +90,7 @@ Baza sama čuva ova pravila:
 U kodu se provjerava:
 
 - nema budućih unosa,
-- najmanje 1 minuta,
-- nema izmjena u zaključanom mjesecu.
+- najmanje 1 minuta.
 
 Rad preko ponoći ostaje jedan unos, a sati se dijele po danima pri računanju.
 
@@ -128,12 +128,11 @@ Statusi:
 |---|---|---|
 | `id` | bigint | |
 | `user_id` | uuid | |
+| `account` | Days / Minutes | račun dana odmora ili račun sati |
 | `kind` | vidi ispod | |
-| `effective_date` | date | za koji dan ili mjesec važi |
-| `minutes` | int | promjena računa sati |
-| `days` | broj | promjena računa dana |
-| `month_closing_id` | prazno | veza na zaključan mjesec |
-| `reverses_id` | prazno | koju stavku poništava |
+| `date` | date | od kog dana stavka važi |
+| `amount` | broj | dani ili minute, minus oduzima |
+| `absence_id` | prazno | odmor zbog kog je stavka nastala |
 | `note`, `created_by`, `created_at` | | |
 
 Vrste stavki:
@@ -141,32 +140,14 @@ Vrste stavki:
 | Vrsta | Šta je |
 |---|---|
 | Opening | početno stanje, unosi admin |
-| YearlyAllowance | 25 dana (ili broj osobe), svakog 1. januara |
-| MonthClosing | rezultat zaključanog mjeseca |
+| Yearly | 25 dana (ili broj osobe), svakog 1. januara |
+| Vacation | dani odobrenog odmora, i vraćanje kad se otkaže |
 | Correction | ispravka admina, uz razlog |
-| Reversal | poništenje kod otključavanja |
 
-- **Stanje = zbir stavki.**
-- **Stanje mijenja samo jedno mjesto, zaključavanje mjeseca**, pa se ništa ne može skinuti dvaput. Dani odmora i slobodni dani skidaju se tada. Do tada se odobren odmor vidi kao „planirano“.
-- Jedan YearlyAllowance po osobi i godini.
-
-### `month_closings`: zaključani mjeseci
-
-| Kolona | Tip | Napomena |
-|---|---|---|
-| `id` | uuid | |
-| `user_id`, `month` | | `month` je prvi dan mjeseca |
-| `norm_minutes` | int | srazmjerno, ako je osoba počela ili otišla usred mjeseca |
-| `worked_minutes` | int | |
-| `credited_minutes` | int | bolovanje i plaćeno odsustvo, 450 po danu |
-| `result_minutes` | int | odrađeno + priznato − norma |
-| `vacation_days`, `days_off`, `sick_days`, `paid_leave_days`, `unpaid_days` | broj | `days_off` = radni dani bez unosa i bez odsustva |
-| `status` | Closed / Reopened | |
-| `closed_by`, `closed_at` | | |
-| `reopened_by`, `reopened_at`, `reopen_reason` | | |
-
-- Jedan zaključan red po osobi i mjesecu.
-- Zaključava se redom. Otključati se može samo zadnji zaključan mjesec.
+- **Stanje = zbir stavki + završeni mjeseci.** Rezultat svakog završenog mjeseca (odrađeno + priznato − norma) i dani bez unosa se ne čuvaju, nego se računaju iz unosa pri svakom otvaranju. Mjesec u toku se ne broji dok ne završi.
+- Zato ispravka sati u prošlom mjesecu odmah mijenja račun, a promjena pravila (norma, dan) mijenja i prošle mjesece od dana kad važi.
+- Stavka se nikad ne mijenja ni ne briše (to brani baza). Greška se ispravlja suprotnom stavkom.
+- Jedan Yearly po osobi i godini.
 
 ### `check_ignores`: zanemarena upozorenja
 
@@ -177,26 +158,14 @@ Vrste stavki:
 
 Upozorenja se ne čuvaju, nego se računaju iz unosa svaki put. Ovdje je samo ko je šta zanemario.
 
-### `audit_log`: historija izmjena
-
-| Kolona | Napomena |
-|---|---|
-| `id`, `at` | |
-| `actor_id` | ko je napravio izmjenu |
-| `subject_user_id` | čiji su podaci |
-| `entity`, `entity_id`, `action` | šta je promijenjeno |
-| `old`, `new` | jsonb, stanje prije i poslije |
-| `reason` | obavezan kad admin mijenja tuđe |
-
-Baza odbija izmjenu ili brisanje historije.
-
 ### `data_protection_keys`: ključevi prijave
 
 **Novo.** .NET njima potpisuje kolačić prijave. Kad su u bazi, nova verzija aplikacije na Azureu ne odjavi sve korisnike.
 
 ## Šta nije tabela, nego se računa
 
-- stanje sati i dana (zbir knjige),
+- stanje sati i dana (zbir knjige i završenih mjeseci),
+- rezultat mjeseca i dani bez unosa,
 - upozorenja,
 - izvještaji,
 - zadnje korišteni zadaci (iz unosa),

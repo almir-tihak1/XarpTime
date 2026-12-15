@@ -196,15 +196,13 @@ export const api = {
 
   enterAbsence: (absence: AdminAbsenceRequest) => request<AbsenceView>('POST', '/admin/absences', absence),
 
-  /** Someone else's time, for admins. Every change needs a reason, which goes into the history. */
+  /** Someone else's time, for admins. */
   personState: (person: string) => request<TimerState>('GET', `/admin/time/${person}/state`),
   personEntries: (person: string, from: string, to: string) => request<EntriesView>('GET', `/admin/time/${person}/entries${query({ from, to })}`),
-  personAddEntry: (person: string, entry: NewEntryRequest, reason: string) =>
-    request<EntryView>('POST', `/admin/time/${person}/entries`, { ...entry, reason }),
-  personChangeEntry: (person: string, id: string, change: EntryChange, reason: string) =>
-    request<EntryView>('PUT', `/admin/time/${person}/entries/${id}`, { ...change, reason }),
-  personDeleteEntry: (person: string, id: string, reason: string) => request<void>('DELETE', `/admin/time/${person}/entries/${id}`, { reason }),
-  personStop: (person: string, at: string | null, reason: string) => request<TimerState>('POST', `/admin/time/${person}/stop`, { at, reason }),
+  personAddEntry: (person: string, entry: NewEntryRequest) => request<EntryView>('POST', `/admin/time/${person}/entries`, entry),
+  personChangeEntry: (person: string, id: string, change: EntryChange) => request<EntryView>('PUT', `/admin/time/${person}/entries/${id}`, change),
+  personDeleteEntry: (person: string, id: string) => request<void>('DELETE', `/admin/time/${person}/entries/${id}`),
+  personStop: (person: string, at: string | null) => request<TimerState>('POST', `/admin/time/${person}/stop`, { at }),
 
   myChecks: () => request<CheckList>('GET', '/checks'),
   /** Everyone who works here now, or one person. */

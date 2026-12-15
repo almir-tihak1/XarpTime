@@ -117,30 +117,22 @@ export function HoursPage() {
 }
 
 /**
- * An admin looks at someone else's time: the same totals and week, and every change needs a reason that goes into
- * the history. A timer or break the person forgot can be stopped here.
+ * An admin looks at someone else's time: the same totals and week, and can change it. A timer or break the person
+ * forgot can be stopped here.
  */
 function OtherHours({ person, name, now, pick, start }: { person: string; name: string; now: number; pick: Pick; start?: string }) {
   const { t } = useTranslation()
   const toast = useToast()
-  const [reason, setReason] = useState('')
   const state = useQuery({ queryKey: timeKeys.person(person), queryFn: () => api.personState(person), refetchInterval: 30_000 })
   // Their state must not replace your own, so the answer is not handed on.
-  const stop = useTimeAction(async () => { await api.personStop(person, null, reason) })
+  const stop = useTimeAction(async () => { await api.personStop(person, null) })
   const running = state.data?.running ?? state.data?.break ?? null
   const since = running && (dateOf(running.start) === companyClock(now).date ? timeOf(running.start) : `${shortDate(dateOf(running.start))} ${timeOf(running.start)}`)
 
   return (
-    <TimeOwnerContext.Provider value={{ person, reason: reason.trim() }}>
+    <TimeOwnerContext.Provider value={{ person }}>
       <section className={`card ${css.other}`} aria-label={t('hours.other.title', { name })}>
         <p className={css.otherIntro}>{t('hours.other.intro', { name })}</p>
-        <label className={`field ${css.reason}`}>
-          <span className="lbl">{t('hours.other.reason')}</span>
-          <input
-            className="input" autoComplete="off" maxLength={500} value={reason} placeholder={t('hours.other.reasonPlaceholder')}
-            onChange={(event) => setReason(event.target.value)}
-          />
-        </label>
         {running && (
           <div className={css.otherRunning} role="status">
             <span className={css.liveDot} />

@@ -50,7 +50,6 @@ export function Week({ now, running, pick, start }: { now: number; running: bool
   const worked = days.reduce((sum, d) => sum + d.worked, 0)
   const recognized = days.reduce((sum, d) => sum + d.recognized, 0)
   const target = days.reduce((sum, d) => sum + d.target, 0)
-  const closedThrough = view.data?.closedThrough ?? null
   const thisWeek = monday === weekStart(today)
 
   function showWeek(next: string, chosen?: string) {
@@ -100,7 +99,7 @@ export function Week({ now, running, pick, start }: { now: number; running: bool
         })}
       </div>
       <DayList
-        key={day} day={day} today={today} now={now} pick={pick} locked={closedThrough !== null && day <= closedThrough}
+        key={day} day={day} today={today} now={now} pick={pick}
         entries={view.data?.entries ?? []} worked={view.data?.days.find((d) => d.date === day)?.worked ?? 0}
         onShowDay={(date) => showWeek(weekStart(date), date)}
       />
@@ -110,12 +109,10 @@ export function Week({ now, running, pick, start }: { now: number; running: bool
 
 type Item = { entry: EntryView; from: string; to: string }
 
-function DayList({ day, today, now, locked, entries, worked, pick, onShowDay }: {
+function DayList({ day, today, now, entries, worked, pick, onShowDay }: {
   day: string
   today: string
   now: number
-  /** In a closed month: nothing can be added, changed or deleted. */
-  locked: boolean
   entries: EntryView[]
   worked: number
   pick: Pick
@@ -166,16 +163,15 @@ function DayList({ day, today, now, locked, entries, worked, pick, onShowDay }: 
         <button type="button" className="btn sm" onClick={flipOrder} title={t('hours.day.orderHint')}>
           {order === 'asc' ? `↓ ${t('hours.day.oldestFirst')}` : `↑ ${t('hours.day.newestFirst')}`}
         </button>
-        {!future && !locked && (
+        {!future && (
           <button type="button" className="btn sm" aria-expanded={adding} onClick={() => setAdding(!adding)}>
             {adding ? t('hours.cancel') : `+ ${t('hours.day.add')}`}
           </button>
         )}
       </div>
-      {locked && <p className={css.locked}>{t('hours.day.locked')}</p>}
-      {adding && !future && !locked && <AddForm day={day} today={today} pick={pick} onShowDay={onShowDay} />}
+      {adding && !future && <AddForm day={day} today={today} pick={pick} onShowDay={onShowDay} />}
       <div className={css.list}>
-        {rows.length === 0 && !locked && (
+        {rows.length === 0 && (
           <p className="empty">{day === today && !owner.person ? t('hours.day.emptyToday') : future ? t('hours.day.future') : t('hours.day.empty')}</p>
         )}
         {rows.map((row) => {
@@ -185,7 +181,7 @@ function DayList({ day, today, now, locked, entries, worked, pick, onShowDay }: 
           if (deleting === entry.id) return <DeleteRow key={entry.id} entry={entry} onDone={() => setDeleting(null)} />
           return (
             <EntryRow
-              key={entry.id} item={row.item} day={day} locked={locked}
+              key={entry.id} item={row.item} day={day}
               onEdit={() => { setEditing(entry.id); setDeleting(null) }}
               onDelete={() => { setDeleting(entry.id); setEditing(null) }}
             />
@@ -196,7 +192,7 @@ function DayList({ day, today, now, locked, entries, worked, pick, onShowDay }: 
   )
 }
 
-function EntryRow({ item, day, locked, onEdit, onDelete }: { item: Item; day: string; locked: boolean; onEdit: () => void; onDelete: () => void }) {
+function EntryRow({ item, day, onEdit, onDelete }: { item: Item; day: string; onEdit: () => void; onDelete: () => void }) {
   const { t } = useTranslation()
   const { entry } = item
   const isBreak = entry.kind === 'break'
@@ -212,7 +208,7 @@ function EntryRow({ item, day, locked, onEdit, onDelete }: { item: Item; day: st
         <span>{isBreak ? t('hours.breakNote') : [entry.task?.path, entry.note].filter(Boolean).join(' · ')}</span>
       </div>
       <span className={css.duration}>{hm(minutes)}</span>
-      <span className={css.rowActions} hidden={locked}>
+      <span className={css.rowActions}>
         <button type="button" className="btn sm ghost" onClick={onEdit} aria-label={isBreak ? t('hours.editBreak') : t('hours.editEntry')} title={isBreak ? t('hours.editBreak') : t('hours.editEntry')}>✎</button>
         <button type="button" className="btn sm ghost" onClick={onDelete} aria-label={isBreak ? t('hours.deleteBreak') : t('hours.deleteEntry')} title={isBreak ? t('hours.deleteBreak') : t('hours.deleteEntry')}>✕</button>
       </span>

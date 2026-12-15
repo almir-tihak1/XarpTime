@@ -237,7 +237,7 @@ public class AccessTests(ApiFixture api)
     private static HttpRequestMessage Request(string method, string address)
     {
         var request = new HttpRequestMessage(new HttpMethod(method), address);
-        // Some deletes carry a reason in the body. Without a JSON body they would not reach their endpoint at all,
+        // Endpoints that read a JSON body are only matched with one. Without it they would not be reached at all,
         // and the catch-all for unknown API addresses would answer instead.
         if (method != "GET") request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
         return request;

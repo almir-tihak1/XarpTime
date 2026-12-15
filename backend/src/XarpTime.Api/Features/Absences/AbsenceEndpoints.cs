@@ -4,10 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using NodaTime.Text;
 using Npgsql;
-using XarpTime.Api.Audit;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
-using XarpTime.Api.Features.Settlement;
 using XarpTime.Core.Absences;
 using XarpTime.Core.Time;
 using XarpTime.Core.Users;
@@ -19,8 +17,7 @@ public record AbsenceView(
     Guid Id, AbsenceKind Kind, LocalDate FirstDay, LocalDate LastDay, bool HalfDay, decimal Days, string? Note,
     AbsenceStatus Status, Instant RequestedAt, string? DecidedBy, Instant? DecidedAt, string? DecisionNote, uint Version);
 
-/// <summary>Every day up to <paramref name="ClosedThrough"/> is in a closed month: absences there cannot change.</summary>
-public record MyAbsences(DaysBalance Balance, List<AbsenceView> Absences, LocalDate? ClosedThrough);
+public record MyAbsences(DaysBalance Balance, List<AbsenceView> Absences);
 
 /// <summary>A new absence. An admin's own absence is approved at once.</summary>
 public record AbsenceRequest(AbsenceKind Kind, LocalDate FirstDay, LocalDate LastDay, bool HalfDay, string? Note);
@@ -56,7 +53,7 @@ public static class AbsenceEndpoints
         var balance = await VacationBalance.OfAsync(db, user, WorkCalendar.DayOf(now), now, cancel);
         var absences = await db.Absences.AsNoTracking().Where(a => a.UserId == user.Id)
             .OrderByDescending(a => a.FirstDay).ThenByDescending(a => a.RequestedAt).ToListAsync(cancel);
-        return TypedResults.Ok(new MyAbsences(balance, await ToViewsAsync(db, absences, cancel), await SettlementBook.ClosedThroughAsync(db, user.Id, cancel)));
+        return TypedResults.Ok(new MyAbsences(balance, await ToViewsAsync(db, absences, cancel)));
     }
 
     /// <summary>Who is away from one date to another: everyone employed then, the signed-in person first.</summary>
@@ -108,16 +105,8 @@ public static class AbsenceEndpoints
             RequestedAt = now,
         };
         db.Absences.Add(absence);
-        if (user.Role == UserRole.Admin)
-        {
-            // An admin's own absence needs nobody's approval. The history shows it was approved this way.
-            Approve(db, absence, user.Id, now);
-            db.Record(clock, user.Id, "absence", absence.Id, "approvedOwn", null, Snapshot(absence), user.Id);
-        }
-        else
-        {
-            db.Record(clock, user.Id, "absence", absence.Id, "requested", null, Snapshot(absence), user.Id);
-        }
+        // An admin's own absence needs nobody's approval.
+        if (user.Role == UserRole.Admin) Approve(db, absence, user.Id, now);
 
         if (await SaveAsync(db, cancel) is { } problem) return problem;
         return TypedResults.Ok((await ToViewsAsync(db, [absence], cancel))[0]);
@@ -136,27 +125,21 @@ public static class AbsenceEndpoints
         if (absence.Version != request.Version) return ApiProblem.Conflict("changedMeanwhile");
         if (Clean(request.Reason, out var reason)) return ApiProblem.Invalid("reason", "tooLong");
 
-        var before = Snapshot(absence);
-        string action;
         switch (absence.Status)
         {
             case AbsenceStatus.Pending:
                 absence.Status = AbsenceStatus.Withdrawn;
-                action = "withdrawn";
                 break;
             case AbsenceStatus.Approved when principal.IsInRole(nameof(UserRole.Admin)):
                 CancelApproved(db, absence, me, now, reason);
-                action = "cancelledOwn";
                 break;
             case AbsenceStatus.Approved:
                 absence.Status = AbsenceStatus.CancelRequested;
-                action = "cancelRequested";
                 break;
             default:
                 return ApiProblem.Conflict("alreadyDecided");
         }
         db.Entry(absence).Property(a => a.Version).OriginalValue = request.Version;
-        db.Record(clock, me, "absence", absence.Id, action, before, Snapshot(absence), me, reason);
 
         if (await SaveAsync(db, cancel) is { } problem) return problem;
         return TypedResults.Ok((await ToViewsAsync(db, [absence], cancel))[0]);
@@ -199,10 +182,7 @@ public static class AbsenceEndpoints
         if (absence.Kind == AbsenceKind.Vacation) db.BalanceEntries.AddRange(VacationBalance.VacationLines(absence, +1, admin, now, "cancelled"));
     }
 
-    internal static object Snapshot(Absence a) =>
-        new { a.Kind, a.FirstDay, a.LastDay, a.HalfDay, a.Days, a.Note, a.Status, a.DecisionNote };
-
-    /// <summary>Saves the change, its balance lines and its history together.</summary>
+    /// <summary>Saves the change and its balance lines together.</summary>
     internal static async Task<ProblemHttpResult?> SaveAsync(AppDbContext db, CancellationToken cancel)
     {
         try
@@ -213,10 +193,6 @@ public static class AbsenceEndpoints
         catch (DbUpdateConcurrencyException)
         {
             return ApiProblem.Conflict("changedMeanwhile");
-        }
-        catch (DbUpdateException error) when (error.IsMonthClosed())
-        {
-            return ApiProblem.Conflict("monthClosed");
         }
         catch (DbUpdateException error) when (error.InnerException is PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation })
         {

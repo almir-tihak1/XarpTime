@@ -3,10 +3,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using NodaTime.Text;
-using XarpTime.Api.Audit;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
-using XarpTime.Core.Settlement;
 using XarpTime.Core.Time;
 
 namespace XarpTime.Api.Features.Settings;
@@ -17,16 +15,16 @@ public record RulesView(LocalDate ValidFrom, int DailyMinutes, int MonthlyMinute
 /// <summary>The rules in force today, and the next change when one is already set.</summary>
 public record CurrentRules(RulesView Now, RulesView? Next);
 
-/// <summary>
-/// Every version of the rules, newest first. <paramref name="FirstOpen"/>: the earliest month a change may start,
-/// the month after the last one closed for anyone. Closed months keep the rules they were closed with.
-/// </summary>
-public record SettingsView(List<RulesView> Versions, LocalDate Today, LocalDate FirstOpen);
+/// <summary>Every version of the rules, newest first.</summary>
+public record SettingsView(List<RulesView> Versions, LocalDate Today);
 
 /// <summary>New rules from the first day of a month. A version that starts on the same day is replaced.</summary>
 public record RulesRequest(LocalDate ValidFrom, int DailyMinutes, int MonthlyMinutes, decimal VacationDays);
 
-/// <summary>The settings: working rules that apply from a month on, so a change never alters months already counted.</summary>
+/// <summary>
+/// The settings: working rules that apply from a month on. Every month is worked out with the rules of its own month,
+/// so a change from a past month on also changes what those months count.
+/// </summary>
 public static class SettingsEndpoints
 {
     public static void MapSettings(this IEndpointRouteBuilder app)
@@ -59,7 +57,7 @@ public static class SettingsEndpoints
         RulesRequest request, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel)
     {
         if (request.ValidFrom.Day != 1) return ApiProblem.Invalid("validFrom", "firstOfMonth");
-        if (request.ValidFrom < await FirstOpenAsync(db, cancel)) return ApiProblem.Invalid("validFrom", "monthClosed");
+        if (request.ValidFrom < RuleSet.Beginning) return ApiProblem.Invalid("validFrom", "invalid");
         if (request.DailyMinutes is < 1 or > RuleSet.DailyMax) return ApiProblem.Invalid("dailyMinutes", "invalid");
         if (request.MonthlyMinutes is < 1 or > RuleSet.MonthlyMax) return ApiProblem.Invalid("monthlyMinutes", "invalid");
         if (request.VacationDays is < 0 or > RuleSet.VacationDaysMax || request.VacationDays * 2 % 1 != 0)
@@ -67,7 +65,6 @@ public static class SettingsEndpoints
 
         var (admin, now) = (principal.UserId(), clock.GetCurrentInstant());
         var rules = await db.Rules.FirstOrDefaultAsync(r => r.ValidFrom == request.ValidFrom, cancel);
-        var before = rules is null ? null : Snapshot(rules);
         if (rules is null)
         {
             rules = new RuleSet { ValidFrom = request.ValidFrom };
@@ -78,7 +75,6 @@ public static class SettingsEndpoints
         rules.VacationDays = request.VacationDays;
         rules.CreatedAt = now;
         rules.CreatedBy = admin;
-        db.Record(clock, admin, "settings", Key(request.ValidFrom), before is null ? "added" : "changed", before, Snapshot(rules));
 
         try
         {
@@ -92,19 +88,17 @@ public static class SettingsEndpoints
         return TypedResults.Ok(await ViewAsync(db, clock, cancel));
     }
 
-    /// <summary>Removes a version that has not been used for a closed month. The first rules always stay.</summary>
+    /// <summary>Removes a version. The first rules always stay.</summary>
     private static async Task<Results<Ok<SettingsView>, NotFound, ValidationProblem>> Remove(
-        string validFrom, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel)
+        string validFrom, AppDbContext db, IClock clock, CancellationToken cancel)
     {
         var parsed = LocalDatePattern.Iso.Parse(validFrom);
         if (!parsed.Success) return TypedResults.NotFound();
         var rules = await db.Rules.FirstOrDefaultAsync(r => r.ValidFrom == parsed.Value, cancel);
         if (rules is null) return TypedResults.NotFound();
         if (!await db.Rules.AnyAsync(r => r.ValidFrom < rules.ValidFrom, cancel)) return ApiProblem.Invalid("validFrom", "first");
-        if (rules.ValidFrom < await FirstOpenAsync(db, cancel)) return ApiProblem.Invalid("validFrom", "monthClosed");
 
         db.Rules.Remove(rules);
-        db.Record(clock, principal.UserId(), "settings", Key(rules.ValidFrom), "removed", Snapshot(rules), null);
         await db.SaveChangesAsync(cancel);
         return TypedResults.Ok(await ViewAsync(db, clock, cancel));
     }
@@ -113,16 +107,7 @@ public static class SettingsEndpoints
     {
         var all = await db.Rules.AsNoTracking().OrderByDescending(r => r.ValidFrom).ToListAsync(cancel);
         var names = await NamesAsync(db, all, cancel);
-        return new SettingsView(
-            [.. all.Select(r => ViewOf(r, names))], WorkCalendar.DayOf(clock.GetCurrentInstant()), await FirstOpenAsync(db, cancel));
-    }
-
-    /// <summary>The month after the last month closed for anyone; any month when none is closed.</summary>
-    private static async Task<LocalDate> FirstOpenAsync(AppDbContext db, CancellationToken cancel)
-    {
-        var last = await db.MonthClosings.AsNoTracking().Where(c => c.ReopenedAt == null)
-            .OrderByDescending(c => c.Month).Select(c => (LocalDate?)c.Month).FirstOrDefaultAsync(cancel);
-        return last is { } month ? MonthSettlement.FirstOf(month).PlusMonths(1) : RuleSet.Beginning;
+        return new SettingsView([.. all.Select(r => ViewOf(r, names))], WorkCalendar.DayOf(clock.GetCurrentInstant()));
     }
 
     private static async Task<Dictionary<Guid, string>> NamesAsync(AppDbContext db, IEnumerable<RuleSet> rules, CancellationToken cancel)
@@ -133,8 +118,4 @@ public static class SettingsEndpoints
 
     private static RulesView ViewOf(RuleSet r, IReadOnlyDictionary<Guid, string> names) =>
         new(r.ValidFrom, r.DailyMinutes, r.MonthlyMinutes, r.VacationDays, r.CreatedBy is { } by ? names.GetValueOrDefault(by) : null, r.CreatedAt);
-
-    private static object Snapshot(RuleSet r) => new { r.ValidFrom, r.DailyMinutes, r.MonthlyMinutes, r.VacationDays };
-
-    private static string Key(LocalDate day) => LocalDatePattern.Iso.Format(day);
 }

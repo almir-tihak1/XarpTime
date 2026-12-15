@@ -3,13 +3,10 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
-using XarpTime.Api.Audit;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
 using XarpTime.Api.Features.Absences;
-using XarpTime.Api.Features.Settlement;
 using XarpTime.Core.Absences;
-using XarpTime.Core.Audit;
 using XarpTime.Core.Balances;
 using XarpTime.Core.Time;
 using XarpTime.Core.Users;
@@ -29,14 +26,14 @@ public record AccountLine(long Id, BalanceAccount Account, BalanceKind Kind, Loc
 
 /// <summary>
 /// A person with everything an admin can change. The accounts count from <paramref name="CountedFrom"/>: the first day
-/// of work, or the opening balance day when that is later. Every day up to <paramref name="ClosedThrough"/> is closed.
+/// of work, or the opening balance day when that is later.
 /// <paramref name="HasSignedIn"/>: the person has signed in with Microsoft, so the account is linked.
 /// </summary>
 public record PersonView(
     Guid Id, string Name, string Email, UserRole Role, bool IsActive, string Language,
     LocalDate EmployedFrom, LocalDate? EmployedTo, decimal VacationDaysPerYear,
     LocalDate? OpeningDate, int OpeningMinutes, decimal OpeningDays, LocalDate CountedFrom,
-    int Hours, decimal DaysLeft, LocalDate? ClosedThrough, bool HasSignedIn, bool IsMe, uint Version,
+    int Hours, decimal DaysLeft, bool HasSignedIn, bool IsMe, uint Version,
     List<AccountLine> Lines);
 
 /// <summary>A new person. The opening balance is optional: without a day, the accounts count from the first day of work.</summary>
@@ -85,15 +82,12 @@ public static partial class PeopleEndpoints
     {
         var now = clock.GetCurrentInstant();
         var users = await db.Users.AsNoTracking().ToListAsync(cancel);
-        var left = await VacationBalance.LeftAsync(db, users, WorkCalendar.DayOf(now).Year, now, cancel);
-        var hours = await db.BalanceEntries.AsNoTracking().Where(e => e.Account == BalanceAccount.Minutes)
-            .GroupBy(e => e.UserId).Select(g => new { g.Key, Sum = g.Sum(e => e.Amount) })
-            .ToDictionaryAsync(h => h.Key, h => (int)h.Sum, cancel);
+        var book = await VacationBalance.BookAsync(db, users, WorkCalendar.DayOf(now).Year, now, cancel);
         var me = principal.UserId();
         return TypedResults.Ok(users
             .Select(u => new PersonRow(
                 u.Id, u.DisplayName, u.Email, u.Role, u.IsActive, u.EmployedFrom, u.EmployedTo,
-                hours.GetValueOrDefault(u.Id), left[u.Id], u.Id == me))
+                book.Minutes(u.Id), book.DaysLeft(u.Id), u.Id == me))
             .OrderByDescending(p => p.IsActive).ThenBy(p => p.Name)
             .ToList());
     }
@@ -124,7 +118,6 @@ public static partial class PeopleEndpoints
         };
         db.Users.Add(user);
         if (request.OpeningDate is { } day) db.BalanceEntries.AddRange(OpeningLines(user.Id, day, request.OpeningMinutes, request.OpeningDays, admin, now, null));
-        db.Record(clock, admin, "person", user.Id, "added", null, Snapshot(user, request.OpeningMinutes, request.OpeningDays), user.Id);
 
         try
         {
@@ -152,7 +145,6 @@ public static partial class PeopleEndpoints
         if (user.OpeningDate is { } opening && request.EmployedTo is { } last && opening > last) return ApiProblem.Invalid("employedTo", "beforeOpening");
         if (await EmploymentProblemAsync(db, user, request.EmployedFrom, request.EmployedTo, now, cancel) is { } outside) return outside;
 
-        var before = Snapshot(user);
         user.Email = email;
         user.DisplayName = name;
         user.Role = request.Role;
@@ -163,7 +155,6 @@ public static partial class PeopleEndpoints
         user.Language = request.Language ?? user.Language;
         db.Entry(user).Property(u => u.Version).OriginalValue = request.Version;
         await VacationBalance.AlignYearlyDaysAsync(db, user, admin, now, cancel);
-        db.Record(clock, admin, "person", user.Id, "changed", before, Snapshot(user), user.Id);
 
         try
         {
@@ -182,8 +173,8 @@ public static partial class PeopleEndpoints
 
     /// <summary>
     /// Sets the opening balance. Lines are never changed: a new amount adds the difference, a new day takes the old
-    /// opening back on its day and puts the new one on the new day. The day can move only while no month is closed
-    /// for the person and no approved vacation lies before it, because those are already counted from the old day.
+    /// opening back on its day and puts the new one on the new day. The day can move only while no approved vacation
+    /// lies before it, because that is already counted from the old day.
     /// </summary>
     private static async Task<Results<Ok<PersonView>, NotFound, ValidationProblem, ProblemHttpResult>> SetOpening(
         Guid id, OpeningRequest request, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel)
@@ -200,11 +191,9 @@ public static partial class PeopleEndpoints
         var lines = await db.BalanceEntries.AsNoTracking().Where(e => e.UserId == id && e.Kind == BalanceKind.Opening).ToListAsync(cancel);
         var oldMinutes = (int)lines.Where(l => l.Account == BalanceAccount.Minutes).Sum(l => l.Amount);
         var oldDays = lines.Where(l => l.Account == BalanceAccount.Days).Sum(l => l.Amount);
-        var before = new { Date = user.OpeningDate, Minutes = oldMinutes, Days = oldDays };
 
         if (request.Date != user.OpeningDate)
         {
-            if (await SettlementBook.ClosedThroughAsync(db, id, cancel) is not null) return ApiProblem.Invalid("date", "monthClosed");
             var start = request.Date is { } day && day > user.EmployedFrom ? day : user.EmployedFrom;
             if (await db.Absences.AnyAsync(a => a.UserId == id && a.Kind == AbsenceKind.Vacation && a.FirstDay < start
                 && (a.Status == AbsenceStatus.Approved || a.Status == AbsenceStatus.CancelRequested), cancel))
@@ -222,7 +211,6 @@ public static partial class PeopleEndpoints
         db.Entry(user).Property(u => u.OpeningDate).IsModified = true;
         db.Entry(user).Property(u => u.Version).OriginalValue = request.Version;
         await VacationBalance.AlignYearlyDaysAsync(db, user, admin, now, cancel);
-        db.Record(clock, admin, "person", user.Id, "opening", before, new { request.Date, request.Minutes, request.Days }, user.Id, reason);
 
         try
         {
@@ -236,8 +224,8 @@ public static partial class PeopleEndpoints
     }
 
     /// <summary>
-    /// A correction on one account, such as hours paid out or days agreed separately. Dated after the last closed
-    /// month, so closed months keep the balance they had, and not in the future.
+    /// A correction on one account, such as hours paid out or days agreed separately. Dated from the first counted
+    /// day on, and not in the future.
     /// </summary>
     private static async Task<Results<Ok<PersonView>, NotFound, ValidationProblem>> Correct(
         Guid id, CorrectionRequest request, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel)
@@ -253,7 +241,6 @@ public static partial class PeopleEndpoints
         if (!fits) return ApiProblem.Invalid("amount", "invalid");
         if (request.Date > WorkCalendar.DayOf(now)) return ApiProblem.Invalid("date", "future");
         if (request.Date < user.CountedFrom) return ApiProblem.Invalid("date", "beforeStart");
-        if (await SettlementBook.ClosedThroughAsync(db, id, cancel) is { } closed && request.Date <= closed) return ApiProblem.Invalid("date", "inClosedMonth");
 
         var line = new BalanceEntry
         {
@@ -261,14 +248,12 @@ public static partial class PeopleEndpoints
             Note = reason, CreatedAt = now, CreatedBy = admin,
         };
         db.BalanceEntries.Add(line);
-        db.Record(clock, admin, "person", user.Id, "correction", null, new { line.Account, line.Date, line.Amount }, user.Id, reason);
         await db.SaveChangesAsync(cancel);
         return TypedResults.Ok(await ViewAsync(db, user, admin, now, cancel));
     }
 
     /// <summary>
-    /// The time and absences the person has must stay inside the employment, and months already closed must keep
-    /// the days they were counted for.
+    /// The time and absences the person has must stay inside the employment.
     /// </summary>
     private static async Task<ValidationProblem?> EmploymentProblemAsync(
         AppDbContext db, User user, LocalDate from, LocalDate? to, Instant now, CancellationToken cancel)
@@ -288,12 +273,6 @@ public static partial class PeopleEndpoints
                 return ApiProblem.Invalid("employedTo", "hasTimeAfter");
         }
 
-        if (await SettlementBook.ClosedThroughAsync(db, user.Id, cancel) is { } closed)
-        {
-            var counted = user.OpeningDate is { } opening && opening > from ? opening : from;
-            if (counted != user.CountedFrom) return ApiProblem.Invalid("employedFrom", "monthClosed");
-            if (to < closed) return ApiProblem.Invalid("employedTo", "monthClosed");
-        }
         return null;
     }
 
@@ -326,7 +305,7 @@ public static partial class PeopleEndpoints
     {
         reason = string.IsNullOrWhiteSpace(typed) ? null : typed.Trim();
         if (required && reason is null) return ApiProblem.Invalid("reason", "required");
-        return reason?.Length > AuditEntry.ReasonMax ? ApiProblem.Invalid("reason", "tooLong") : null;
+        return reason?.Length > BalanceEntry.NoteMax ? ApiProblem.Invalid("reason", "tooLong") : null;
     }
 
     private static IEnumerable<BalanceEntry> OpeningLines(Guid person, LocalDate day, int minutes, decimal days, Guid admin, Instant now, string? note)
@@ -345,15 +324,9 @@ public static partial class PeopleEndpoints
             };
     }
 
-    private static object Snapshot(User u, int? openingMinutes = null, decimal? openingDays = null) => new
-    {
-        u.Email, Name = u.DisplayName, u.Role, u.IsActive, u.EmployedFrom, u.EmployedTo, u.VacationDaysPerYear, u.Language,
-        u.OpeningDate, OpeningMinutes = openingMinutes, OpeningDays = openingDays,
-    };
-
     private static async Task<PersonView> ViewAsync(AppDbContext db, User user, Guid me, Instant now, CancellationToken cancel)
     {
-        var left = (await VacationBalance.LeftAsync(db, [user], WorkCalendar.DayOf(now).Year, now, cancel))[user.Id];
+        var book = await VacationBalance.BookAsync(db, [user], WorkCalendar.DayOf(now).Year, now, cancel);
         var lines = await db.BalanceEntries.AsNoTracking().Where(e => e.UserId == user.Id)
             .OrderByDescending(e => e.Date).ThenByDescending(e => e.Id).ToListAsync(cancel);
         var creatorIds = lines.Select(l => l.CreatedBy).OfType<Guid>().Distinct().ToList();
@@ -365,8 +338,7 @@ public static partial class PeopleEndpoints
             (int)lines.Where(l => l.Account == BalanceAccount.Minutes && l.Kind == BalanceKind.Opening).Sum(l => l.Amount),
             lines.Where(l => l.Account == BalanceAccount.Days && l.Kind == BalanceKind.Opening).Sum(l => l.Amount),
             user.CountedFrom,
-            (int)lines.Where(l => l.Account == BalanceAccount.Minutes).Sum(l => l.Amount), left,
-            await SettlementBook.ClosedThroughAsync(db, user.Id, cancel), user.EntraObjectId is not null, user.Id == me, user.Version,
+            book.Minutes(user.Id), book.DaysLeft(user.Id), user.EntraObjectId is not null, user.Id == me, user.Version,
             [.. lines.Select(l => new AccountLine(
                 l.Id, l.Account, l.Kind, l.Date, l.Amount, l.Note, l.CreatedAt, l.CreatedBy is { } by ? names.GetValueOrDefault(by) : null))]);
     }

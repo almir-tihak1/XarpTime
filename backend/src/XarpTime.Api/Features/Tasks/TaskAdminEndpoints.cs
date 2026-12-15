@@ -2,7 +2,6 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
-using XarpTime.Api.Audit;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
 using XarpTime.Core.Tasks;
@@ -21,7 +20,7 @@ public record NewTaskRequest(long? ParentId, string Name, string? Number, bool I
 
 public record ChangeTaskRequest(string Name, string? Number, bool IsBookable, bool IsActive, bool NeedsReview, uint Version);
 
-/// <summary>What a task looked like before and after a change, for the history.</summary>
+/// <summary>The fields of a task a change can touch, to tell whether anything changed.</summary>
 public record TaskSnapshot(long? ParentId, string Name, string? Number, bool IsBookable, bool IsActive, bool NeedsReview);
 
 /// <summary>Adding and changing tasks. Only admins.</summary>
@@ -84,8 +83,6 @@ public static class TaskAdminEndpoints
             return ApiProblem.Invalid("file", "notAnExport");
         }
 
-        db.Record(clock, principal.UserId(), "task", "timr", "imported", null, report);
-        await db.SaveChangesAsync(cancel);
         return TypedResults.Ok(report);
     }
 
@@ -161,8 +158,6 @@ public static class TaskAdminEndpoints
         {
             return ApiProblem.Conflict("numberTaken");
         }
-        db.Record(clock, actor, "task", task.Id, "create", null, Snapshot(task));
-        await db.SaveChangesAsync(cancel);
         await TaskTree.RebuildAsync(db, task.Id, cancel);
         await transaction.CommitAsync(cancel);
 
@@ -170,7 +165,7 @@ public static class TaskAdminEndpoints
     }
 
     private static async Task<Results<Ok<AdminTask>, NotFound, ValidationProblem, ProblemHttpResult>> Change(
-        long id, ChangeTaskRequest request, ClaimsPrincipal principal, AppDbContext db, IClock clock, CancellationToken cancel)
+        long id, ChangeTaskRequest request, AppDbContext db, CancellationToken cancel)
     {
         var name = request.Name.Trim();
         var number = WorkTask.CleanNumber(request.Number);
@@ -190,7 +185,6 @@ public static class TaskAdminEndpoints
         if (after == before) return TypedResults.Ok((await ToAdminAsync(db, db.Tasks.AsNoTracking().Where(t => t.Id == id), cancel))[0]);
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancel);
-        db.Record(clock, principal.UserId(), "task", task.Id, "update", before, after);
         try
         {
             await db.SaveChangesAsync(cancel);

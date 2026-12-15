@@ -12,7 +12,7 @@ import { PageHeader } from '../PageHeader'
 import { EnterAbsence } from './EnterAbsence'
 import css from './RequestsPage.module.css'
 
-/** Admins decide on absence requests and cancellations. Every decision stays in the history. */
+/** Admins decide on absence requests and cancellations. */
 export function RequestsPage() {
   const { t } = useTranslation()
   const list = useQuery({ queryKey: absenceKeys.admin, queryFn: api.adminAbsences, refetchInterval: 60_000 })
@@ -162,9 +162,8 @@ function DecidedRow({ row }: { row: AdminAbsence }) {
         <span className={`pill ${statusPill(absence.status)}`}>{t(`absence.status.${absence.status}`)}</span>
         {absence.decidedBy && absence.decidedAt && <small>{t('vacation.mine.decidedBy', { name: absence.decidedBy, date: formatDateTime(absence.decidedAt) })}</small>}
         {absence.decisionNote && <small>“{absence.decisionNote}”</small>}
-        {row.locked && absence.status === 'approved' && <small>{t('requests.locked')}</small>}
       </div>
-      {absence.status === 'approved' && !row.locked && (asking ? (
+      {absence.status === 'approved' && (asking ? (
         <form className={css.reason} onSubmit={(event) => { event.preventDefault(); cancel.mutate(undefined, { onSuccess: () => toast(t('requests.toast.cancelled')) }) }}>
           <input
             className="input" autoFocus autoComplete="off" maxLength={500} value={reason} placeholder={t('requests.reason')}

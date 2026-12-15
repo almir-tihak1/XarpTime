@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using NodaTime;
 using Npgsql;
-using XarpTime.Api.Audit;
 using XarpTime.Api.Auth;
 using XarpTime.Api.Data;
 using XarpTime.Core.Tasks;
@@ -155,8 +154,6 @@ public static class TaskEndpoints
         {
             return ApiProblem.Conflict("numberTaken"); // someone typed the same number at the same moment
         }
-        db.Record(clock, actor, "task", order.Id, "create", null, TaskAdminEndpoints.Snapshot(order));
-        await db.SaveChangesAsync(cancel);
         await TaskTree.RebuildAsync(db, order.Id, cancel);
         await transaction.CommitAsync(cancel);
 

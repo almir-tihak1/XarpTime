@@ -4,7 +4,6 @@ import { absenceKinds, formatDays, useAbsenceAction, useDays, workdays } from '.
 import { api, type AbsenceKind, type AbsenceRequest, type DaysBalance } from '../../api/client'
 import { useRuleNumbers } from '../../rules/rules'
 import { useToast } from '../../shell/useToast'
-import { addDays, dateWithYear } from '../../time/time'
 import css from './VacationPage.module.css'
 
 export interface Range {
@@ -12,11 +11,10 @@ export interface Range {
   to: string
 }
 
-/** A request for days away. An admin's own absence is approved at once. Days in a closed month cannot be asked for. */
-export function AbsenceForm({ balance, isAdmin, closedThrough, range, onRange }: {
+/** A request for days away. An admin's own absence is approved at once. */
+export function AbsenceForm({ balance, isAdmin, range, onRange }: {
   balance: DaysBalance
   isAdmin: boolean
-  closedThrough: string | null
   range: Range
   onRange: (range: Range) => void
 }) {
@@ -34,11 +32,10 @@ export function AbsenceForm({ balance, isAdmin, closedThrough, range, onRange }:
   const ready = range.from !== '' && range.to !== '' && range.to >= range.from
   const days = ready ? workdays(range.from, range.to, half) : 0
   const leftAfter = balance.left - days
-  const inClosed = ready && closedThrough !== null && range.from <= closedThrough
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    if (!ready || days === 0 || inClosed) return
+    if (!ready || days === 0) return
     send.mutate({ kind, firstDay: range.from, lastDay: range.to, halfDay: half, note: note.trim() || null }, {
       onSuccess: () => {
         toast(isAdmin ? t('vacation.form.saved') : t('vacation.form.sent'))
@@ -63,7 +60,7 @@ export function AbsenceForm({ balance, isAdmin, closedThrough, range, onRange }:
         <label className="field">
           <span className="lbl">{t('vacation.form.from')}</span>
           <input
-            className="input num" type="date" required value={range.from} min={closedThrough ? addDays(closedThrough, 1) : undefined}
+            className="input num" type="date" required value={range.from}
             onChange={(event) => {
               const from = event.target.value
               onRange({ from, to: !range.to || range.to < from ? from : range.to })
@@ -92,7 +89,6 @@ export function AbsenceForm({ balance, isAdmin, closedThrough, range, onRange }:
         </label>
         <div className={`${css.summary} ${css.full}`} aria-live="polite">
           {!ready ? <span className="sub">{t('vacation.form.pick')}</span>
-            : inClosed && closedThrough ? <span className="error">{t('vacation.form.closed', { date: dateWithYear(closedThrough) })}</span>
             : days === 0 ? <span className="sub">{t('vacation.form.noWorkdays')}</span>
             : (
               <>
@@ -103,7 +99,7 @@ export function AbsenceForm({ balance, isAdmin, closedThrough, range, onRange }:
               </>
             )}
         </div>
-        <button type="submit" className={`btn primary ${css.full}`} disabled={!ready || days === 0 || inClosed || send.isPending}>
+        <button type="submit" className={`btn primary ${css.full}`} disabled={!ready || days === 0 || send.isPending}>
           {isAdmin ? t('vacation.form.save') : t('vacation.form.send')}
         </button>
       </form>

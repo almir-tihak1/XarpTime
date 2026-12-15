@@ -11,7 +11,7 @@ Plan je odobren 1.12.2026. Radi se faza po faza, a svaku fazu pregledaš i odobr
 
 Kod se piše ispočetka, ne kopira se 1:1 iz prototipa.
 
-**Ishod:** web aplikacija na Azureu u kojoj se zaposleni prijavljuju Microsoft nalogom, unose sate i odmor, a admin odobrava i zaključava mjesec.
+**Ishod:** web aplikacija na Azureu u kojoj se zaposleni prijavljuju Microsoft nalogom, unose sate i odmor, a admin odobrava zahtjeve i prati račune sati.
 
 ## 1. Dogovorena pravila
 
@@ -30,15 +30,15 @@ Kod se piše ispočetka, ne kopira se 1:1 iz prototipa.
 **Odmor**
 - 25 dana godišnje kao početna vrijednost. Admin mijenja broj po osobi i unosi početno stanje. Neiskorišteno se prenosi bez roka.
 - Dan odmora skida 1 dan, a 7,5 h se skida samo od sebe, jer tog dana nema odrađenih sati. **Sati se nikad ne oduzimaju drugi put.**
-- **Radni dan bez unosa i bez odsustva = slobodan dan:** skida 1 dan odmora. Obračunava se tek kad admin zaključa mjesec, da zaposleni stigne dodati zaboravljen unos.
+- **Radni dan bez unosa i bez odsustva = slobodan dan:** skida 1 dan odmora. Obračunava se tek kad mjesec završi, da zaposleni stigne dodati zaboravljen unos.
 - Bolovanje, plaćeno i neplaćeno odsustvo se upisuju i ne skidaju dan odmora.
 - Ko nema viška sati ili dana, ide u minus, i to se jasno vidi.
 
 **Odobravanje**
-- Sve odobrava admin. Adminov zahtjev se odobrava odmah, uz zapis u historiji.
+- Sve odobrava admin. Adminov zahtjev se odobrava odmah.
 - Zahtjev na čekanju zaposleni povlači sam. Otkazivanje odobrenog potvrđuje admin. Ništa se ne briše.
-- Mjesec zaključava admin. Poslije toga se mijenja samo otključavanjem uz razlog.
-- Admin smije mijenjati tuđe sate uz razlog, i svaka izmjena se bilježi.
+- Mjesec se ne zaključava: završen mjesec se broji u račun sati, a ispravka u njemu odmah mijenja račun.
+- Admin smije mijenjati tuđe sate.
 
 ### Kontrolni primjeri (postaju automatski testovi)
 
@@ -98,14 +98,11 @@ Sve tabele do kolone su u [baza.md](baza.md). Najveća promjena u odnosu na spis
 | `time_entries` | osoba, zadatak, bilješka, početak, kraj |
 | `breaks` | osoba, početak, kraj |
 | `absences` | vrsta, od, do, pola dana, status, ko je i kada odlučio |
-| `balance_entries` | račun sati i račun dana: početno stanje, godišnjih 25, odmor, mjesec, ispravka |
-| `month_closings` | osoba, mjesec, odrađeno, priznato, norma, rezultat, ko je zaključao |
+| `balance_entries` | račun sati i račun dana: početno stanje, godišnjih 25, odmor, ispravka |
 | `ignored_checks` | zanemarena upozorenja |
-| `audit_log` | ko, kada, šta, staro i novo stanje, razlog |
 
-- **Stanje je zbir stavki** iz `balance_entries`. Tako se prenos iz godine u godinu dešava sam, a svaka promjena ima trag.
+- **Stanje je zbir stavki** iz `balance_entries` i rezultata završenih mjeseci, koji se računaju iz unosa. Tako se prenos iz godine u godinu dešava sam.
 - **Baza sama brani pravila:** jedinstveni indeks za jedan aktivan tajmer po osobi i exclusion constraint protiv preklapanja.
-- Otključavanje mjeseca pravi suprotne stavke, ne briše stare. Mjeseci se zaključavaju redom.
 - `xmin` čuva od toga da dvije izmjene pregaze jedna drugu (u prototipu se prepisuje cijeli dokument).
 
 ## 5. API
@@ -118,9 +115,8 @@ Sve tabele do kolone su u [baza.md](baza.md). Najveća promjena u odnosu na spis
 | `/entries`, `/breaks` | unosi po periodu, dodaj, izmijeni, obriši |
 | `/absences` | zahtjev, povlačenje, odobri, odbij, timski kalendar |
 | `/balances` | račun sati i dana |
-| `/months` | pregled prije zaključavanja, zaključaj, otključaj |
 | `/checks`, `/reports` | upozorenja i izvještaji |
-| `/admin` | korisnici, postavke, historija izmjena |
+| `/admin` | korisnici, postavke |
 
 React tipovi se generišu iz OpenAPI opisa, da backend i frontend ne odu u različitim smjerovima. Zaposleni u API-ju nikad ne šalje tuđi ID za svoje podatke: osoba se uzima iz prijave.
 
@@ -163,7 +159,7 @@ Procjena je gruba, za jednu osobu puno radno vrijeme.
 | 6 | **Admin:** korisnici, početna stanja, postavke, historija | admin sve radi bez diranja baze | 1 | gotovo |
 | 7 | **Azure:** Microsoft prijava, objava, backup, sigurnosna provjera | vraćanje iz backupa isprobano | 1 | gotovo lokalno; Azure čeka pretplatu |
 | | **Ukupno** | | **11** | |
-| 8 | **Probni mjesec** paralelno s Timrom, pa gašenje Timra | jedan mjesec zaključen i brojevi provjereni | + 1 mjesec | |
+| 8 | **Probni mjesec** paralelno s Timrom, pa gašenje Timra | jedan mjesec završen i brojevi provjereni | + 1 mjesec | |
 
 **Faza 2, odstupanja od plana:** pauze su u tabeli `time_entries` (vrsta Work ili Break), ne u posebnoj tabeli `breaks`, pa jedan exclusion constraint brani preklapanje i rada i pauza. API je pod `/api/time`. Adminova izmjena tuđih sati uz razlog dolazi u fazi 6, zajedno s historijom izmjena.
 
@@ -178,6 +174,8 @@ Procjena je gruba, za jednu osobu puno radno vrijeme.
 **Faza 7, odstupanja od plana:** Microsoft prijava, objava, backup i sigurnosna provjera su napravljeni i provjereni lokalno, ali na Azure još ništa nije postavljeno: za to trebaju pretplata, Microsoft 365 administrator za registraciju aplikacije i tvoja prijava. Cijeli postupak je u `docs/azure.md`, a sve što Azure treba (mreža, baza, Key Vault, aplikacija, logovi, identitet za GitHub) je u `infra/main.bicep`. Vraćanje iz backupa je isprobano lokalno: svih 11 tabela ima isti broj redova, a aplikacija nad vraćenom bazom daje iste odgovore kao nad originalom, osim brojeva verzija redova. Na Azureu se vraćanje isprobava prije puštanja u rad, po uputstvu. Osoba se prvom Microsoft prijavom poveže preko e-mail adrese, a poslije se prepoznaje po Microsoft ID-u, pa promjena e-maila ne smeta; povezivanje ide u historiju. Prvog admina aplikacija doda sama, samo dok je baza prazna. Zadaci iz Timra se na Azureu uvoze kroz aplikaciju (Zadaci → Uvoz iz Timra), jer baza nije dostupna izvana; komandna linija ostaje za razvoj. Objava ide ručno, dugmetom u GitHub Actions, a CI provjerava svaki push. Testovi za prijavu i sigurnost su napisani u ovoj fazi, iako su testovi inače ostavljeni za kasnije, jer su dio sigurnosne provjere. Sigurnosna zaglavlja (CSP) ne dozvoljavaju fontove kao `data:` adrese, pa ih Vite više ne ugrađuje u CSS.
 
 Razvojna prijava ostaje samo u razvoju. Objavljena aplikacija ima samo Microsoft prijavu i ne pokreće se bez nje.
+
+**Izmjena 15.12.2026:** zaključavanje mjeseca i historija izmjena su izbačeni, iz aplikacije i iz baze (tabele `month_closings` i `audit_log` i njihovi triggeri). Račun sati sada broji svaki završen mjesec uživo iz unosa, a mjesec u toku tek kad završi; isto važi za dane bez unosa. Ništa se više ne zaključava: ispravka u prošlom mjesecu ili nova verzija postavki odmah mijenja račun. Adminova izmjena tuđih sati više ne traži razlog, jer se razlog čuvao samo u historiji. Opisi faza iznad su ostali kako su tada napisani.
 
 ## 9. Kasnije (ne koči početak)
 
@@ -197,7 +195,7 @@ Razvojna prijava ostaje samo u razvoju. Objavljena aplikacija ima samo Microsoft
 ## Provjera
 
 1. `docker compose up -d`, pa `dotnet test backend/XarpTime.slnx`: proračuni, kontrolni primjeri i API nad pravom PostgreSQL bazom.
-2. `npm test` i `npx playwright test` u `frontend`. Playwright prolazi glavne tokove: prijava, tajmer, pauza, zahtjev za odmor, odobravanje, zaključavanje mjeseca, oba jezika i širina telefona.
+2. `npm test` i `npx playwright test` u `frontend`. Playwright prolazi glavne tokove: prijava, tajmer, pauza, zahtjev za odmor, odobravanje, oba jezika i širina telefona.
 3. Uporedba s prototipom: isti unosi kroz `overlap`, `bookingDaysIn` i `parseTime` u Node-u i kroz novi kod moraju dati isto. Razlike su dozvoljene samo gdje su pravila namjerno promijenjena.
 4. Ručno: prototip i nova aplikacija jedno pored drugog, stranicu po stranicu.
 5. Probni mjesec: sati svih 11 ljudi iz Timra i iz nove aplikacije se porede prije gašenja Timra.
