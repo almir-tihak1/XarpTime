@@ -14,7 +14,7 @@ export interface Picking {
 }
 
 /**
- * Who is away, one month at a time. The top row counts the people away on each working day.
+ * Who is away, one month at a time.
  * Colleagues see that someone is away, never why; admins and the person themselves see the kind.
  */
 export function TeamCalendar({ today, picking }: { today: string; picking?: Picking }) {
@@ -28,9 +28,6 @@ export function TeamCalendar({ today, picking }: { today: string; picking?: Pick
   const days: string[] = []
   for (let day = month; day <= last; day = addDays(day, 1)) days.push(day)
   const people = team.data?.people ?? []
-  const away = days.map((day) => (isWeekend(day) ? 0 : people.filter((p) => absenceOn(p, day)).length))
-  const most = Math.max(1, ...away)
-  const crowded = Math.max(2, Math.ceil(people.length * 0.4))
   const thisMonth = month === monthStart(today)
 
   return (
@@ -55,17 +52,6 @@ export function TeamCalendar({ today, picking }: { today: string; picking?: Pick
             {days.map((day) => (
               <span key={day} role="columnheader" className={cellClass(css.dayHead, day, today)}>
                 {weekdayInitial(day)}<b>{Number(day.slice(8))}</b>
-              </span>
-            ))}
-          </div>
-          <div role="row" className={css.rowContents}>
-            <span role="rowheader" className={css.countLabel}>{t('vacation.team.count')}</span>
-            {days.map((day, i) => (
-              <span
-                key={day} role="cell" className={`${css.count} ${away[i] >= crowded ? css.crowded : ''}`}
-                title={t('vacation.team.countTitle', { date: shortDate(day), n: away[i] })}
-              >
-                {away[i] > 0 && <i style={{ height: `${(away[i] / most) * 100}%` }} />}
               </span>
             ))}
           </div>

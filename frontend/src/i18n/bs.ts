@@ -280,12 +280,10 @@ export const bs: Translation = {
     legend: { taken: 'Iskorišteno', planned: 'Planirano', requested: 'Čeka odobrenje', free: 'Još slobodno' },
     team: {
       title: 'Kalendar tima',
-      sub: 'Odsustva tima, dan po dan. Gornji red pokazuje koliko ih je svaki dan.',
+      sub: 'Odsustva tima, dan po dan.',
       previous: 'Prethodni mjesec',
       next: 'Sljedeći mjesec',
       this: 'Ovaj mjesec',
-      count: 'Odsustva',
-      countTitle: '{{date}} · broj odsustava: {{n}}',
       you: 'ti',
       pickHint: 'Savjet: klikni dan u svom redu, pa neki kasniji, da ih izabereš za zahtjev.',
     },

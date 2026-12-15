@@ -278,12 +278,10 @@ export const en = {
     legend: { taken: 'Taken', planned: 'Planned', requested: 'Waiting for approval', free: 'Still free' },
     team: {
       title: 'Team calendar',
-      sub: 'Who is away, day by day. The top row counts the people away.',
+      sub: 'Who is away, day by day.',
       previous: 'Previous month',
       next: 'Next month',
       this: 'This month',
-      count: 'Away',
-      countTitle: '{{date}}: {{n}} away',
       you: 'you',
       pickHint: 'Tip: click a day in your own row, then a later one, to choose them for a request.',
     },
